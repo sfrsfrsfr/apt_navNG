@@ -82,6 +82,7 @@ private:
     XPLMMenuID                            menu_ = nullptr;
     int                                   pluginsMenuItem_ = -1;
     int                                   menuShowMap_ = -1;
+    int                                   menuSettings_ = -1;
 
     XPLMFlightLoopID loop_ = nullptr;
     XPLMDataRef      latRef_ = nullptr, lonRef_ = nullptr, headingRef_ = nullptr, onGroundRef_ = nullptr;

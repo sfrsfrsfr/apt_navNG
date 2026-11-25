@@ -73,6 +73,14 @@ struct DataRef {
 };
 std::map<std::string, std::unique_ptr<DataRef>> g_refs;
 
+struct MenuItem {
+    std::string name;
+    std::string command;
+    bool        checked = false;
+};
+std::vector<std::string> g_pluginsMenuEntries; // items added to the Plugins menu itself
+std::vector<MenuItem>    g_menuItems;          // items of the plugin's submenu
+
 double now()
 {
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_t0).count();
@@ -133,13 +141,29 @@ XPLM_API void XPLMUnregisterCommandHandler(XPLMCommandRef c, XPLMCommandCallback
 }
 
 XPLM_API XPLMMenuID XPLMFindPluginsMenu(void) { return reinterpret_cast<XPLMMenuID>(1); }
-XPLM_API int XPLMAppendMenuItem(XPLMMenuID, const char *, void *, int) { return 0; }
-XPLM_API int XPLMAppendMenuItemWithCommand(XPLMMenuID, const char *, XPLMCommandRef) { return 0; }
+XPLM_API int XPLMAppendMenuItem(XPLMMenuID menu, const char *name, void *, int)
+{
+    if (menu == XPLMFindPluginsMenu()) {
+        g_pluginsMenuEntries.push_back(name);
+        return static_cast<int>(g_pluginsMenuEntries.size()) - 1;
+    }
+    return -1;
+}
+XPLM_API int XPLMAppendMenuItemWithCommand(XPLMMenuID, const char *name, XPLMCommandRef cmd)
+{
+    g_menuItems.push_back({name, static_cast<Cmd *>(cmd)->name, false});
+    return static_cast<int>(g_menuItems.size()) - 1;
+}
 XPLM_API XPLMMenuID XPLMCreateMenu(const char *, XPLMMenuID, int, XPLMMenuHandler_f, void *)
 {
     return reinterpret_cast<XPLMMenuID>(2);
 }
-XPLM_API void XPLMCheckMenuItem(XPLMMenuID, int, XPLMMenuCheck) {}
+XPLM_API void XPLMCheckMenuItem(XPLMMenuID, int item, XPLMMenuCheck check)
+{
+    if (item >= 0 && item < static_cast<int>(g_menuItems.size())) {
+        g_menuItems[static_cast<std::size_t>(item)].checked = check == xplm_Menu_Checked;
+    }
+}
 XPLM_API void XPLMDestroyMenu(XPLMMenuID) {}
 XPLM_API void XPLMRemoveMenuItem(XPLMMenuID, int) {}
 
@@ -359,6 +383,13 @@ int main(int argc, char **argv)
     expect(enable() == 1, "XPluginEnable");
     expect(g_windows.size() == 2, "two windows created (map, settings)");
     expect(g_cmds.size() == 11, "11 commands created (" + std::to_string(g_cmds.size()) + ")");
+    expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
+           "Plugins menu entry 'AptNavNG'");
+    expect(g_menuItems.size() == 2 && g_menuItems[0].name == "Show/hide window" &&
+               g_menuItems[0].command == "aptnavng/toggle_map" && g_menuItems[1].name == "Open/close settings" &&
+               g_menuItems[1].command == "aptnavng/settings",
+           "submenu: 'Show/hide window' -> toggle_map, 'Open/close settings' -> settings");
+    expect(!g_menuItems.empty() && !g_menuItems[0].checked && !g_menuItems[1].checked, "both unchecked at start");
 
     // Wait for indexing + airport detection
     auto loaded = [] {
@@ -378,6 +409,7 @@ int main(int argc, char **argv)
 
     press("aptnavng/toggle_map");
     expect(mapWindow()->visible, "toggle_map shows the map");
+    expect(g_menuItems[0].checked, "'Show/hide window' checked while the map is shown");
     drawFrame(win);
     drawFrame(win); // second frame: font texture uploaded on the first
     screenshot(win, g_work + "/1_map.ppm");
@@ -404,10 +436,12 @@ int main(int argc, char **argv)
 
     press("aptnavng/settings");
     expect(g_windows[1]->visible, "settings command opens the settings window");
+    expect(g_menuItems[1].checked, "'Open/close settings' checked while settings are open");
     drawFrame(win);
     drawFrame(win);
     screenshot(win, g_work + "/2_settings.ppm");
     press("aptnavng/settings");
+    expect(!g_windows[1]->visible && !g_menuItems[1].checked, "settings command closes the settings window");
 
     // Fly away: airborne and out of range -> auto-close
     ref("sim/flightmodel/failures/onground_any").value = 0;
@@ -418,6 +452,7 @@ int main(int argc, char **argv)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     expect(!mapWindow()->visible, "map closes when leaving the airport airborne");
+    expect(!g_menuItems[0].checked, "'Show/hide window' unchecked after auto-close");
 
     disable();
     stop();

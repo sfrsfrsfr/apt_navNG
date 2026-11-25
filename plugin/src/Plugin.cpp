@@ -126,8 +126,9 @@ Plugin::Plugin()
     // Plugins menu
     pluginsMenuItem_ = XPLMAppendMenuItem(XPLMFindPluginsMenu(), APTNAV_PLUGIN_NAME, nullptr, 0);
     menu_ = XPLMCreateMenu(APTNAV_PLUGIN_NAME, XPLMFindPluginsMenu(), pluginsMenuItem_, nullptr, nullptr);
-    menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show airport map", toggleMapCmd_);
-    XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
+    // Checkmarks show the current state (updated by updateMenu)
+    menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show/hide window", toggleMapCmd_);
+    menuSettings_ = XPLMAppendMenuItemWithCommand(menu_, "Open/close settings", settingsCmd);
     updateMenu();
 
     // Airport index in the background (no X-Plane API calls on that thread)
@@ -185,6 +186,7 @@ void Plugin::disable()
     XPLMScheduleFlightLoop(loop_, 0.0f, 1);
     setMapVisible(false);
     settingsWindow_->setVisible(false);
+    updateMenu();
     saveSettingsNow();
 }
 
@@ -315,6 +317,7 @@ void Plugin::setMapVisible(bool visible)
 void Plugin::toggleSettings()
 {
     settingsWindow_->setVisible(!settingsWindow_->isVisible());
+    updateMenu();
 }
 
 void Plugin::applyWindowGeometry()
@@ -382,8 +385,15 @@ void Plugin::saveSettingsNow()
 
 void Plugin::updateMenu()
 {
-    if (menu_ && menuShowMap_ >= 0) {
+    if (!menu_) {
+        return;
+    }
+    if (menuShowMap_ >= 0) {
         XPLMCheckMenuItem(menu_, menuShowMap_, map_->isVisible() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+    if (menuSettings_ >= 0) {
+        XPLMCheckMenuItem(menu_, menuSettings_,
+                          settingsWindow_->isVisible() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
     }
 }
 
