@@ -54,8 +54,8 @@ the settings window.
   aircraft (boundary, else the outline of its pavements/runways/taxiways), else
   the nearest one within 1 NM. When the aircraft leaves that range airborne, the
   map closes; it only reopens when you open it.
-- **Plugins menu → AptNavNG**: *Show airport map*, *Settings...*
-  (a checkmark shows which one is currently open)
+- **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
+  shown), *Settings...*
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): window size,
   move step, snap margin, background opacity, surface & label opacity, whole
   airport or follow aircraft (with zoom), heading up, map layers.

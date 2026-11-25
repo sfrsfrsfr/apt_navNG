@@ -436,12 +436,12 @@ int main(int argc, char **argv)
 
     press("aptnavng/settings");
     expect(g_windows[1]->visible, "settings command opens the settings window");
-    expect(g_menuItems[1].checked, "'Settings...' checked while settings are open");
+    expect(!g_menuItems[1].checked, "'Settings...' never has a checkmark");
     drawFrame(win);
     drawFrame(win);
     screenshot(win, g_work + "/2_settings.ppm");
     press("aptnavng/settings");
-    expect(!g_windows[1]->visible && !g_menuItems[1].checked, "settings command closes the settings window");
+    expect(!g_windows[1]->visible, "settings command closes the settings window");
 
     // Fly away: airborne and out of range -> auto-close
     ref("sim/flightmodel/failures/onground_any").value = 0;

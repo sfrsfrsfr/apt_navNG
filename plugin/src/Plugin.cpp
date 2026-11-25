@@ -126,9 +126,9 @@ Plugin::Plugin()
     // Plugins menu
     pluginsMenuItem_ = XPLMAppendMenuItem(XPLMFindPluginsMenu(), APTNAV_PLUGIN_NAME, nullptr, 0);
     menu_ = XPLMCreateMenu(APTNAV_PLUGIN_NAME, XPLMFindPluginsMenu(), pluginsMenuItem_, nullptr, nullptr);
-    // Checkmarks show the current state (updated by updateMenu)
+    // "Show airport map" carries a checkmark while the map is visible (updateMenu)
     menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show airport map", toggleMapCmd_);
-    menuSettings_ = XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
+    XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
     updateMenu();
 
     // Airport index in the background (no X-Plane API calls on that thread)
@@ -385,15 +385,8 @@ void Plugin::saveSettingsNow()
 
 void Plugin::updateMenu()
 {
-    if (!menu_) {
-        return;
-    }
-    if (menuShowMap_ >= 0) {
+    if (menu_ && menuShowMap_ >= 0) {
         XPLMCheckMenuItem(menu_, menuShowMap_, map_->isVisible() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
-    }
-    if (menuSettings_ >= 0) {
-        XPLMCheckMenuItem(menu_, menuSettings_,
-                          settingsWindow_->isVisible() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
     }
 }
 
