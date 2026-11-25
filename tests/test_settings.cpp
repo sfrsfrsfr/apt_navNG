@@ -29,6 +29,7 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.windowTop = 1200;
     s.moveStep = 50;
     s.snapMargin = 0;
+    s.keepAspectRatio = false;
     s.backgroundOpacity = 0.25f;
     s.surfaceOpacity = 0.75f;
     s.viewMode = ViewMode::FollowAircraft;
@@ -99,4 +100,63 @@ TEST_CASE("settings: file save and load", "[settings]")
     CHECK(loaded == s);
 
     CHECK_FALSE(saveSettings(root.path / "no" / "such" / "dir" / "x.ini", s));
+}
+
+TEST_CASE("settings: window size keeps the aspect ratio", "[settings]")
+{
+    Settings s;                       // 600 x 450, keep aspect ratio on by default
+    REQUIRE(s.keepAspectRatio);
+    const double r = 600.0 / 450.0;   // 4:3
+
+    setWindowWidth(s, 800, r);
+    CHECK(s.windowWidth == 800);
+    CHECK(s.windowHeight == 600);
+
+    setWindowHeight(s, 300, r);
+    CHECK(s.windowHeight == 300);
+    CHECK(s.windowWidth == 400);
+
+    // Repeated edits do not drift: the ratio comes from the locked value
+    for (int w = 401; w < 1400; w += 7) {
+        setWindowWidth(s, w, r);
+    }
+    setWindowWidth(s, 800, r);
+    CHECK(s.windowHeight == 600);
+
+    // At the limits both sides stop together instead of distorting the ratio
+    setWindowWidth(s, 100000, r);
+    CHECK(s.windowHeight <= 4000);
+    CHECK(static_cast<double>(s.windowWidth) / s.windowHeight == Approx(r).epsilon(0.002));
+    setWindowHeight(s, 1, r);
+    CHECK(s.windowWidth >= 200);
+    CHECK(s.windowHeight >= 150);
+    CHECK(static_cast<double>(s.windowWidth) / s.windowHeight == Approx(r).epsilon(0.01));
+}
+
+TEST_CASE("settings: window size without the aspect ratio lock", "[settings]")
+{
+    Settings s;
+    s.keepAspectRatio = false;
+    setWindowWidth(s, 1000, 4.0 / 3.0);
+    CHECK(s.windowWidth == 1000);
+    CHECK(s.windowHeight == 450);     // unchanged
+    setWindowHeight(s, 99999, 4.0 / 3.0);
+    CHECK(s.windowHeight == 4000);    // plain limits
+    CHECK(s.windowWidth == 1000);
+}
+
+TEST_CASE("settings: size limits for a locked ratio stay consistent", "[settings]")
+{
+    for (double r : {200.0 / 4000.0, 0.5, 1.0, 4.0 / 3.0, 16.0 / 9.0, 4000.0 / 150.0}) {
+        const SizeLimits l = windowSizeLimits(true, r);
+        CHECK(l.minWidth <= l.maxWidth);
+        CHECK(l.minHeight <= l.maxHeight);
+        CHECK(l.minWidth >= 200);
+        CHECK(l.maxWidth <= 4000);
+        CHECK(l.minHeight >= 150);
+        CHECK(l.maxHeight <= 4000);
+    }
+    const SizeLimits free = windowSizeLimits(false, 4.0 / 3.0);
+    CHECK(free.minWidth == 200);
+    CHECK(free.maxHeight == 4000);
 }

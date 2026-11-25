@@ -36,10 +36,29 @@ void SettingsWindow::buildUi()
     }
 
     ImGui::SeparatorText("Map window");
+    // Window size. With "keep aspect ratio" one side follows the other; the
+    // ratio is captured when the lock is switched on (or the window opens).
+    if (!s.keepAspectRatio || lockedRatio_ <= 0.0) {
+        lockedRatio_ = static_cast<double>(s.windowWidth) / s.windowHeight;
+    }
+    const SizeLimits lim = windowSizeLimits(s.keepAspectRatio, lockedRatio_);
+    int width = s.windowWidth, height = s.windowHeight;
     label("Width");
-    changed |= ImGui::DragInt("##w", &s.windowWidth, 2.0f, 200, 4000, "%d px");
+    if (ImGui::DragInt("##w", &width, 2.0f, lim.minWidth, lim.maxWidth, "%d px", ImGuiSliderFlags_AlwaysClamp)) {
+        setWindowWidth(s, width, lockedRatio_);
+        changed = true;
+    }
     label("Height");
-    changed |= ImGui::DragInt("##h", &s.windowHeight, 2.0f, 150, 4000, "%d px");
+    if (ImGui::DragInt("##h", &height, 2.0f, lim.minHeight, lim.maxHeight, "%d px", ImGuiSliderFlags_AlwaysClamp)) {
+        setWindowHeight(s, height, lockedRatio_);
+        changed = true;
+    }
+    ImGui::Dummy({labelWidth - ImGui::GetStyle().ItemSpacing.x, 0});
+    ImGui::SameLine();
+    if (ImGui::Checkbox("Keep aspect ratio", &s.keepAspectRatio)) {
+        lockedRatio_ = 0.0; // re-captured from the current size
+        changed = true;
+    }
     label("Move step");
     changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
     label("Snap margin");
@@ -115,6 +134,7 @@ void SettingsWindow::buildUi()
         reset.windowLeft = s.windowLeft;
         reset.windowTop = s.windowTop;
         s = reset;
+        lockedRatio_ = 0.0; // ratio of the default size
         changed = true;
     }
 

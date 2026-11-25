@@ -26,6 +26,7 @@ struct Settings {
     int windowTop = 80;
     int moveStep = 100;    // per move command
     int snapMargin = 20;   // distance to the screen edge for snap commands
+    bool keepAspectRatio = true; // width/height edits keep the current ratio
 
     // Appearance (0..1, 1 = solid). The settings window shows these as
     // transparency (100 % - opacity).
@@ -44,6 +45,18 @@ struct Settings {
 
     bool operator==(const Settings &) const = default;
 };
+
+// Map window size limits (boxels). With a locked aspect ratio (width / height)
+// the limits are narrowed so that both sides stay in range at that ratio.
+struct SizeLimits {
+    int minWidth = 200, maxWidth = 4000, minHeight = 150, maxHeight = 4000;
+};
+SizeLimits windowSizeLimits(bool keepAspectRatio, double ratio);
+
+// Set one side of the map window; with keepAspectRatio the other side follows
+// `ratio`. Both sides are clamped to windowSizeLimits().
+void setWindowWidth(Settings &s, int width, double ratio);
+void setWindowHeight(Settings &s, int height, double ratio);
 
 // Reads settings; unknown keys and invalid values are ignored (defaults kept).
 Settings readSettings(std::istream &in);

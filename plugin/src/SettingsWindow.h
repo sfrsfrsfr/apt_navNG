@@ -26,6 +26,7 @@ private:
 
     Settings       &settings_;
     SettingsActions actions_;
+    double          lockedRatio_ = 0.0; // width / height while "keep aspect ratio" is on; 0 = capture
 };
 
 } // namespace aptnav

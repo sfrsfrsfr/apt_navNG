@@ -1,6 +1,7 @@
 #include "Settings.h"
 
 #include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <istream>
 #include <locale>
@@ -57,6 +58,7 @@ bool parseBool(std::string_view text, bool &out)
 template <typename Fn>
 void forEachBool(Settings &s, Fn &&fn)
 {
+    fn("keep_aspect_ratio", s.keepAspectRatio);
     fn("heading_up", s.headingUp);
     fn("layer_boundary", s.layers.boundary);
     fn("layer_pavements", s.layers.pavements);
@@ -101,6 +103,41 @@ void Settings::clamp()
     backgroundOpacity = std::clamp(backgroundOpacity, 0.0f, 1.0f);
     surfaceOpacity = std::clamp(surfaceOpacity, 0.0f, 1.0f);
     followMetresPerPixel = std::clamp(followMetresPerPixel, 0.05f, 20.0f);
+}
+
+SizeLimits windowSizeLimits(bool keepAspectRatio, double ratio)
+{
+    SizeLimits l;
+    if (!keepAspectRatio || !(ratio > 0.0)) {
+        return l;
+    }
+    // Narrow width first, then derive height from the narrowed width, so that
+    // every width in range maps to a height in range (and vice versa).
+    l.minWidth = std::max(l.minWidth, static_cast<int>(std::ceil(l.minHeight * ratio)));
+    l.maxWidth = std::min(l.maxWidth, static_cast<int>(std::floor(l.maxHeight * ratio)));
+    l.minHeight = std::max(l.minHeight, static_cast<int>(std::ceil(l.minWidth / ratio)));
+    l.maxHeight = std::min(l.maxHeight, static_cast<int>(std::floor(l.maxWidth / ratio)));
+    l.maxWidth = std::max(l.maxWidth, l.minWidth);     // extreme ratios: keep ranges non-empty
+    l.maxHeight = std::max(l.maxHeight, l.minHeight);
+    return l;
+}
+
+void setWindowWidth(Settings &s, int width, double ratio)
+{
+    const SizeLimits l = windowSizeLimits(s.keepAspectRatio, ratio);
+    s.windowWidth = std::clamp(width, l.minWidth, l.maxWidth);
+    if (s.keepAspectRatio && ratio > 0.0) {
+        s.windowHeight = std::clamp(static_cast<int>(std::lround(s.windowWidth / ratio)), l.minHeight, l.maxHeight);
+    }
+}
+
+void setWindowHeight(Settings &s, int height, double ratio)
+{
+    const SizeLimits l = windowSizeLimits(s.keepAspectRatio, ratio);
+    s.windowHeight = std::clamp(height, l.minHeight, l.maxHeight);
+    if (s.keepAspectRatio && ratio > 0.0) {
+        s.windowWidth = std::clamp(static_cast<int>(std::lround(s.windowHeight * ratio)), l.minWidth, l.maxWidth);
+    }
 }
 
 Settings readSettings(std::istream &in)
