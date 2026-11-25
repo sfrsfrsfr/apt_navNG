@@ -19,6 +19,13 @@ int main(int argc, char **argv)
 
     const auto packs = aptdat::readSceneryPacks(argv[1]);
     std::cout << packs.size() << " scenery packs\n";
+    if (argc == 2) {
+        // without ICAO: list packs in priority order (- = disabled, G = Global Airports)
+        for (const auto &p : packs) {
+            std::cout << "  " << (p.enabled ? ' ' : '-') << (p.isGlobalAirports ? 'G' : ' ') << ' '
+                      << p.path.generic_string() << "\n";
+        }
+    }
 
     aptdat::AirportIndex index;
     index.build(packs);

@@ -14,6 +14,7 @@ include(Catch)
 
 add_executable(aptdat_tests
     test_aptdat_parser.cpp
+    test_scenery_packs.cpp
 )
 target_link_libraries(aptdat_tests PRIVATE AptNav::aptdat Catch2::Catch2WithMain AptNav::warnings)
 target_compile_definitions(aptdat_tests PRIVATE
