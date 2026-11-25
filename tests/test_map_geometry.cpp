@@ -315,7 +315,7 @@ TEST_CASE("bounds: add, intersects, contains", "[map]")
     CHECK(u.max == Vec2{12, 5});
 }
 
-TEST_CASE("geometry: shape bounds", "[map]")
+TEST_CASE("geometry: shape bounds and coarse pavement mesh", "[map]")
 {
     // Pavement with a curved edge (bezier on the north side), a painted line and a boundary
     char text[2048];
@@ -345,6 +345,11 @@ TEST_CASE("geometry: shape bounds", "[map]")
     CHECK(p.bounds.max == meshBounds.max);
     CHECK(g.bounds.contains(p.bounds.min));
     CHECK(g.bounds.contains(p.bounds.max));
+
+    // Coarse mesh: fewer vertices, (almost) the same area
+    REQUIRE_FALSE(p.coarseMesh.indices.empty());
+    CHECK(p.coarseMesh.vertices.size() < p.mesh.vertices.size());
+    CHECK(meshArea(p.coarseMesh) == Approx(meshArea(p.mesh)).epsilon(0.02));
 
     REQUIRE(g.lines.size() == 1);
     CHECK(g.lines[0].bounds.min.x == Approx(0).margin(1e-3));

@@ -175,6 +175,7 @@ struct Builder {
         if (area.mesh.vertices.empty()) {
             return;
         }
+        area.coarseMesh = triangulate(pav.rings, opt.coarseCurveSegmentM, nullptr);
         area.bounds = boundsOf(area.mesh.vertices);
         g.bounds.add(area.bounds);
         g.pavements.push_back(std::move(area));

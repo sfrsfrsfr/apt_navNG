@@ -119,13 +119,27 @@ void fillMesh(ImDrawList &dl, const Mesh &mesh, const Xform &x, ImU32 col)
     }
 }
 
+// Points closer than this to the previously kept one are dropped: curves are
+// flattened at 2 m, which is far below a pixel when zoomed out.
+constexpr float kMinPointSpacingPx = 0.75f;
+
 void polyline(ImDrawList &dl, std::vector<ImVec2> &buf, const std::vector<Vec2> &pts, const Xform &x, ImU32 col,
               float thickness, bool closed = false)
 {
-    buf.clear();
-    for (Vec2 p : pts) {
-        buf.push_back(x(p));
+    if (pts.size() < 2) {
+        return;
     }
+    constexpr float min2 = kMinPointSpacingPx * kMinPointSpacingPx;
+    buf.clear();
+    buf.push_back(x(pts.front()));
+    for (std::size_t i = 1; i + 1 < pts.size(); ++i) {
+        const ImVec2 p = x(pts[i]);
+        const float dx = p.x - buf.back().x, dy = p.y - buf.back().y;
+        if (dx * dx + dy * dy >= min2) {
+            buf.push_back(p);
+        }
+    }
+    buf.push_back(x(pts.back())); // always keep the end point
     dl.AddPolyline(buf.data(), static_cast<int>(buf.size()), col, closed ? ImDrawFlags_Closed : 0, thickness);
 }
 
@@ -244,6 +258,8 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     }
 
     if (layers.pavements) {
+        // Coarse meshes (8 m curve steps) are indistinguishable once a pixel is half a metre
+        const bool coarse = mpp >= 0.5f;
         for (const auto &a : g.pavements) {
             if (!view.intersects(a.bounds)) {
                 continue;
@@ -257,7 +273,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImU32 col = a.surface == SurfaceClass::Soft    ? st.soft
                               : a.surface == SurfaceClass::Water ? st.water
                                                                  : st.hard;
-            fillMesh(dl, a.mesh, x, col);
+            fillMesh(dl, coarse && !a.coarseMesh.indices.empty() ? a.coarseMesh : a.mesh, x, col);
             for (const auto &o : a.outlines) {
                 polyline(dl, buf, o, x, col, 1.0f, true); // anti-aliased edge for the unsmoothed fill
             }

@@ -44,7 +44,8 @@ struct Mesh {
 
 struct AreaShape {
     SurfaceClass                   surface = SurfaceClass::Hard;
-    Mesh                           mesh;
+    Mesh                           mesh;        // curves flattened at GeometryOptions::curveSegmentM
+    Mesh                           coarseMesh;  // curves flattened at coarseCurveSegmentM (zoomed out)
     std::vector<std::vector<Vec2>> outlines;    // flattened rings (outer first)
     Bounds                         bounds;
 };
@@ -109,6 +110,7 @@ struct MapGeometry {
 
 struct GeometryOptions {
     double curveSegmentM = 2.0;      // Bezier flattening step
+    double coarseCurveSegmentM = 8.0; // flattening step of the coarse pavement meshes
     double taxiLabelSpacingM = 300;  // min. distance between labels of the same taxiway
 };
 
