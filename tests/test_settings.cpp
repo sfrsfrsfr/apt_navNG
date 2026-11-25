@@ -14,6 +14,10 @@ TEST_CASE("settings: defaults survive an empty file", "[settings]")
 {
     std::istringstream in("");
     CHECK(readSettings(in) == Settings{});
+
+    // Default transparency: background 90 %, surfaces & labels 40 %
+    CHECK(Settings{}.backgroundOpacity == Approx(0.1f));
+    CHECK(Settings{}.surfaceOpacity == Approx(0.6f));
 }
 
 TEST_CASE("settings: write/read round trip", "[settings]")

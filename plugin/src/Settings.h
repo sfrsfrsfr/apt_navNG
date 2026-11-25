@@ -24,8 +24,8 @@ struct Settings {
 
     // Appearance (0..1, 1 = solid). The settings window shows these as
     // transparency (100 % - opacity).
-    float backgroundOpacity = 1.0f;
-    float surfaceOpacity = 1.0f;  // ground surfaces and label backgrounds
+    float backgroundOpacity = 0.1f;  // = 90 % transparency
+    float surfaceOpacity = 0.6f;     // = 40 % transparency; ground surfaces and label backgrounds
 
     // View
     ViewMode viewMode = ViewMode::FitAirport;
