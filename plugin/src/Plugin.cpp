@@ -127,8 +127,8 @@ Plugin::Plugin()
     pluginsMenuItem_ = XPLMAppendMenuItem(XPLMFindPluginsMenu(), APTNAV_PLUGIN_NAME, nullptr, 0);
     menu_ = XPLMCreateMenu(APTNAV_PLUGIN_NAME, XPLMFindPluginsMenu(), pluginsMenuItem_, nullptr, nullptr);
     // Checkmarks show the current state (updated by updateMenu)
-    menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show/hide window", toggleMapCmd_);
-    menuSettings_ = XPLMAppendMenuItemWithCommand(menu_, "Open/close settings", settingsCmd);
+    menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show airport map", toggleMapCmd_);
+    menuSettings_ = XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
     updateMenu();
 
     // Airport index in the background (no X-Plane API calls on that thread)

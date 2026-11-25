@@ -385,10 +385,10 @@ int main(int argc, char **argv)
     expect(g_cmds.size() == 11, "11 commands created (" + std::to_string(g_cmds.size()) + ")");
     expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
            "Plugins menu entry 'AptNavNG'");
-    expect(g_menuItems.size() == 2 && g_menuItems[0].name == "Show/hide window" &&
-               g_menuItems[0].command == "aptnavng/toggle_map" && g_menuItems[1].name == "Open/close settings" &&
+    expect(g_menuItems.size() == 2 && g_menuItems[0].name == "Show airport map" &&
+               g_menuItems[0].command == "aptnavng/toggle_map" && g_menuItems[1].name == "Settings..." &&
                g_menuItems[1].command == "aptnavng/settings",
-           "submenu: 'Show/hide window' -> toggle_map, 'Open/close settings' -> settings");
+           "submenu: 'Show airport map' -> toggle_map, 'Settings...' -> settings");
     expect(!g_menuItems.empty() && !g_menuItems[0].checked && !g_menuItems[1].checked, "both unchecked at start");
 
     // Wait for indexing + airport detection
@@ -409,7 +409,7 @@ int main(int argc, char **argv)
 
     press("aptnavng/toggle_map");
     expect(mapWindow()->visible, "toggle_map shows the map");
-    expect(g_menuItems[0].checked, "'Show/hide window' checked while the map is shown");
+    expect(g_menuItems[0].checked, "'Show airport map' checked while the map is shown");
     drawFrame(win);
     drawFrame(win); // second frame: font texture uploaded on the first
     screenshot(win, g_work + "/1_map.ppm");
@@ -436,7 +436,7 @@ int main(int argc, char **argv)
 
     press("aptnavng/settings");
     expect(g_windows[1]->visible, "settings command opens the settings window");
-    expect(g_menuItems[1].checked, "'Open/close settings' checked while settings are open");
+    expect(g_menuItems[1].checked, "'Settings...' checked while settings are open");
     drawFrame(win);
     drawFrame(win);
     screenshot(win, g_work + "/2_settings.ppm");
@@ -452,7 +452,7 @@ int main(int argc, char **argv)
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
     }
     expect(!mapWindow()->visible, "map closes when leaving the airport airborne");
-    expect(!g_menuItems[0].checked, "'Show/hide window' unchecked after auto-close");
+    expect(!g_menuItems[0].checked, "'Show airport map' unchecked after auto-close");
 
     disable();
     stop();
