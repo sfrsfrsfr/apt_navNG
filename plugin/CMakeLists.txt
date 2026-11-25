@@ -1,10 +1,19 @@
-# X-Plane plugin: thin layer over libaptdat (window, commands, datarefs, settings).
+# X-Plane plugin: airport map overlay window, settings window, commands.
 
 set(APTNAV_PLUGIN_SIG "aptnavng.plugin" CACHE STRING "Unique X-Plane plugin signature")
 
+include(ThirdParty)
+aptnav_add_imgui_opengl2()
+
 add_library(aptnav_plugin MODULE
-    src/PluginMain.cpp
+    src/Command.cpp
+    src/ImGuiXpWindow.cpp
     src/Log.cpp
+    src/MapWindow.cpp
+    src/Plugin.cpp
+    src/PluginMain.cpp
+    src/Settings.cpp
+    src/SettingsWindow.cpp
 )
 
 target_include_directories(aptnav_plugin PRIVATE src)
@@ -14,6 +23,9 @@ target_compile_definitions(aptnav_plugin PRIVATE
 
 target_link_libraries(aptnav_plugin PRIVATE
     AptNav::aptdat
+    AptNav::aptmap
+    AptNav::aptmap_imgui
+    imgui_opengl2
     XPlane::XPLM
     XPlane::XPWidgets
     AptNav::warnings)

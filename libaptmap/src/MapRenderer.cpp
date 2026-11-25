@@ -40,6 +40,42 @@ MapStyle MapStyle::dark()
     return s;
 }
 
+MapStyle MapStyle::overlay()
+{
+    MapStyle s = dark();
+    s.background = IM_COL32(96, 100, 106, 255);   // opaque grey
+    s.boundary = IM_COL32(140, 146, 140, 255);
+    s.hard = IM_COL32(56, 60, 66, 255);
+    s.soft = IM_COL32(72, 104, 62, 255);
+    s.water = IM_COL32(44, 84, 134, 255);
+    s.transparentOutline = IM_COL32(70, 74, 80, 255);
+    s.runway = IM_COL32(28, 30, 34, 255);
+    s.runwaySoft = IM_COL32(60, 92, 52, 255);
+    s.runwayWater = IM_COL32(50, 90, 140, 255);
+    s.labelBackground = IM_COL32(16, 18, 22, 255);  // opaque label boxes
+    return s;
+}
+
+namespace {
+
+ImU32 withAlpha(ImU32 col, float opacity)
+{
+    const auto a = static_cast<ImU32>(std::clamp(opacity, 0.0f, 1.0f) * 255.0f + 0.5f);
+    return (col & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+}
+
+} // namespace
+
+MapStyle MapStyle::withOpacity(float bg, float surfaces) const
+{
+    MapStyle s = *this;
+    s.background = withAlpha(s.background, bg);
+    for (ImU32 *c : {&s.hard, &s.soft, &s.water, &s.runway, &s.runwaySoft, &s.runwayWater, &s.labelBackground}) {
+        *c = withAlpha(*c, surfaces);
+    }
+    return s;
+}
+
 namespace {
 
 constexpr float kDeg = std::numbers::pi_v<float> / 180.0f;
@@ -283,7 +319,8 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             labels.place(x(h.centre), h.name, st.runwayLabelText);
         }
     }
-    if (layers.taxiwayLabels && mpp < 12.0f) {
+    // Overlap avoidance keeps this readable, so names stay on even for small windows
+    if (layers.taxiwayLabels && mpp < 20.0f) {
         for (const auto &l : g.taxiwayLabels) {
             labels.place(x(l.pos), l.text, st.labelText);
         }

@@ -5,24 +5,13 @@
 
 #include "aptmap/Camera.h"
 #include "aptmap/MapGeometry.h"
+#include "aptmap/MapLayers.h"
 
 #include <imgui.h>
 
 #include <optional>
 
 namespace aptmap {
-
-struct MapLayers {
-    bool boundary = true;
-    bool pavements = true;
-    bool runways = true;
-    bool lines = true;
-    bool taxiNetwork = false;
-    bool runwayLabels = true;
-    bool taxiwayLabels = true;
-    bool startups = true;
-    bool startupLabels = true;
-};
 
 struct MapStyle {
     ImU32 background, boundary;
@@ -33,7 +22,12 @@ struct MapStyle {
     ImU32 startup, aircraft;
     ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
 
-    static MapStyle dark();
+    static MapStyle dark();     // desktop viewer
+    static MapStyle overlay();  // in-sim window: opaque grey background, opaque surfaces and labels
+
+    // Copy with alpha set from two opacities (0..1): `background` for the map
+    // background; `surfaces` for pavements, runways, helipads and label backgrounds.
+    MapStyle withOpacity(float background, float surfaces) const;
 };
 
 // Aircraft symbol (optional): position in local metres and true heading.

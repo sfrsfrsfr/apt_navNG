@@ -1,0 +1,431 @@
+// xplm-harness: loads the real AptNavNG .xpl outside X-Plane, provides the
+// XPLM functions it imports (on top of a real OpenGL compatibility context)
+// and runs a scripted session, saving screenshots. Linux only.
+//
+//   xplm-harness <plugin.xpl> <X-Plane root> <work dir> <lat> <lon> <heading>
+//
+// It checks: start/enable, background indexing, airport detection, map
+// rendering, move/snap commands, settings window, auto-close when airborne
+// out of range, settings saved on stop.
+
+#include <XPLMDataAccess.h>
+#include <XPLMDisplay.h>
+#include <XPLMGraphics.h>
+#include <XPLMMenus.h>
+#include <XPLMPlugin.h>
+#include <XPLMProcessing.h>
+#include <XPLMUtilities.h>
+
+#include <GLFW/glfw3.h>
+#include <dlfcn.h>
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr int kScreenW = 1600, kScreenH = 1000;
+
+std::string g_root, g_work;
+const auto g_t0 = std::chrono::steady_clock::now();
+std::vector<std::string> g_log;
+
+struct Window {
+    XPLMCreateWindow_t p{};
+    int  l = 0, t = 0, r = 0, b = 0;
+    bool visible = false;
+};
+std::vector<std::unique_ptr<Window>> g_windows;
+void *g_keyFocus = nullptr;
+
+struct Loop {
+    XPLMCreateFlightLoop_t p{};
+    double next = -1; // < 0: not scheduled
+    int    counter = 0;
+};
+std::vector<std::unique_ptr<Loop>> g_loops;
+
+struct Cmd {
+    std::string name;
+    struct H {
+        XPLMCommandCallback_f cb;
+        int before;
+        void *ref;
+    };
+    std::vector<H> handlers;
+};
+std::map<std::string, std::unique_ptr<Cmd>> g_cmds;
+
+struct DataRef {
+    double value = 0;
+};
+std::map<std::string, std::unique_ptr<DataRef>> g_refs;
+
+double now()
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_t0).count();
+}
+
+DataRef &ref(const std::string &name)
+{
+    auto &p = g_refs[name];
+    if (!p) {
+        p = std::make_unique<DataRef>();
+    }
+    return *p;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// XPLM stubs (exported from this executable, resolved by the .xpl)
+// ---------------------------------------------------------------------------
+extern "C" {
+
+XPLM_API void XPLMDebugString(const char *s)
+{
+    std::string line(s);
+    if (!line.empty() && line.back() == '\n') {
+        line.pop_back();
+    }
+    std::printf("  [log] %s\n", line.c_str());
+    g_log.push_back(line);
+}
+XPLM_API void XPLMEnableFeature(const char *, int) {}
+XPLM_API void XPLMGetSystemPath(char *out) { std::snprintf(out, 512, "%s/", g_root.c_str()); }
+XPLM_API void XPLMGetPrefsPath(char *out) { std::snprintf(out, 512, "%s/Set X-Plane.prf", g_work.c_str()); }
+XPLM_API float XPLMGetElapsedTime(void) { return static_cast<float>(now()); }
+
+XPLM_API XPLMDataRef XPLMFindDataRef(const char *name) { return &ref(name); }
+XPLM_API double XPLMGetDatad(XPLMDataRef r) { return static_cast<DataRef *>(r)->value; }
+XPLM_API float XPLMGetDataf(XPLMDataRef r) { return static_cast<float>(static_cast<DataRef *>(r)->value); }
+XPLM_API int XPLMGetDatai(XPLMDataRef r) { return static_cast<int>(static_cast<DataRef *>(r)->value); }
+
+XPLM_API XPLMCommandRef XPLMCreateCommand(const char *name, const char *)
+{
+    auto &c = g_cmds[name];
+    if (!c) {
+        c = std::make_unique<Cmd>();
+        c->name = name;
+    }
+    return c.get();
+}
+XPLM_API void XPLMRegisterCommandHandler(XPLMCommandRef c, XPLMCommandCallback_f cb, int before, void *ref)
+{
+    static_cast<Cmd *>(c)->handlers.push_back({cb, before, ref});
+}
+XPLM_API void XPLMUnregisterCommandHandler(XPLMCommandRef c, XPLMCommandCallback_f cb, int before, void *ref)
+{
+    auto &h = static_cast<Cmd *>(c)->handlers;
+    std::erase_if(h, [&](const Cmd::H &x) { return x.cb == cb && x.before == before && x.ref == ref; });
+}
+
+XPLM_API XPLMMenuID XPLMFindPluginsMenu(void) { return reinterpret_cast<XPLMMenuID>(1); }
+XPLM_API int XPLMAppendMenuItem(XPLMMenuID, const char *, void *, int) { return 0; }
+XPLM_API int XPLMAppendMenuItemWithCommand(XPLMMenuID, const char *, XPLMCommandRef) { return 0; }
+XPLM_API XPLMMenuID XPLMCreateMenu(const char *, XPLMMenuID, int, XPLMMenuHandler_f, void *)
+{
+    return reinterpret_cast<XPLMMenuID>(2);
+}
+XPLM_API void XPLMCheckMenuItem(XPLMMenuID, int, XPLMMenuCheck) {}
+XPLM_API void XPLMDestroyMenu(XPLMMenuID) {}
+XPLM_API void XPLMRemoveMenuItem(XPLMMenuID, int) {}
+
+XPLM_API XPLMFlightLoopID XPLMCreateFlightLoop(XPLMCreateFlightLoop_t *p)
+{
+    auto l = std::make_unique<Loop>();
+    l->p = *p;
+    g_loops.push_back(std::move(l));
+    return g_loops.back().get();
+}
+XPLM_API void XPLMDestroyFlightLoop(XPLMFlightLoopID id)
+{
+    std::erase_if(g_loops, [&](const auto &l) { return l.get() == id; });
+}
+XPLM_API void XPLMScheduleFlightLoop(XPLMFlightLoopID id, float interval, int)
+{
+    auto *l = static_cast<Loop *>(id);
+    l->next = interval == 0.0f ? -1.0 : now() + (interval > 0 ? interval : 0.0);
+}
+
+XPLM_API XPLMWindowID XPLMCreateWindowEx(XPLMCreateWindow_t *p)
+{
+    auto w = std::make_unique<Window>();
+    w->p = *p;
+    w->l = p->left;
+    w->t = p->top;
+    w->r = p->right;
+    w->b = p->bottom;
+    w->visible = p->visible != 0;
+    g_windows.push_back(std::move(w));
+    return g_windows.back().get();
+}
+XPLM_API void XPLMDestroyWindow(XPLMWindowID id)
+{
+    std::erase_if(g_windows, [&](const auto &w) { return w.get() == id; });
+}
+XPLM_API void XPLMGetWindowGeometry(XPLMWindowID id, int *l, int *t, int *r, int *b)
+{
+    auto *w = static_cast<Window *>(id);
+    if (l) *l = w->l;
+    if (t) *t = w->t;
+    if (r) *r = w->r;
+    if (b) *b = w->b;
+}
+XPLM_API void XPLMSetWindowGeometry(XPLMWindowID id, int l, int t, int r, int b)
+{
+    auto *w = static_cast<Window *>(id);
+    w->l = l;
+    w->t = t;
+    w->r = r;
+    w->b = b;
+}
+XPLM_API int XPLMGetWindowIsVisible(XPLMWindowID id) { return static_cast<Window *>(id)->visible ? 1 : 0; }
+XPLM_API void XPLMSetWindowIsVisible(XPLMWindowID id, int v) { static_cast<Window *>(id)->visible = v != 0; }
+XPLM_API void XPLMBringWindowToFront(XPLMWindowID) {}
+XPLM_API void XPLMSetWindowPositioningMode(XPLMWindowID, XPLMWindowPositioningMode, int) {}
+XPLM_API void XPLMSetWindowResizingLimits(XPLMWindowID, int, int, int, int) {}
+XPLM_API void XPLMSetWindowTitle(XPLMWindowID, const char *) {}
+XPLM_API void XPLMTakeKeyboardFocus(XPLMWindowID id) { g_keyFocus = id; }
+XPLM_API int XPLMHasKeyboardFocus(XPLMWindowID id) { return g_keyFocus == id ? 1 : 0; }
+XPLM_API void XPLMGetScreenBoundsGlobal(int *l, int *t, int *r, int *b)
+{
+    *l = 0;
+    *t = kScreenH;
+    *r = kScreenW;
+    *b = 0;
+}
+XPLM_API void XPLMGetMouseLocationGlobal(int *x, int *y)
+{
+    *x = -10000;
+    *y = -10000;
+}
+
+XPLM_API void XPLMSetGraphicsState(int fog, int tex, int light, int alphaTest, int blend, int depthTest, int depthWrite)
+{
+    (fog ? glEnable : glDisable)(GL_FOG);
+    (tex ? glEnable : glDisable)(GL_TEXTURE_2D);
+    (light ? glEnable : glDisable)(GL_LIGHTING);
+    (alphaTest ? glEnable : glDisable)(GL_ALPHA_TEST);
+    (blend ? glEnable : glDisable)(GL_BLEND);
+    (depthTest ? glEnable : glDisable)(GL_DEPTH_TEST);
+    glDepthMask(depthWrite ? GL_TRUE : GL_FALSE);
+}
+XPLM_API void XPLMBindTexture2d(int tex, int) { glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(tex)); }
+
+} // extern "C"
+
+// ---------------------------------------------------------------------------
+// Harness driver
+// ---------------------------------------------------------------------------
+namespace {
+
+void runLoops()
+{
+    const double t = now();
+    for (std::size_t i = 0; i < g_loops.size(); ++i) {
+        Loop &l = *g_loops[i];
+        if (l.next >= 0 && t >= l.next) {
+            const float r = l.p.callbackFunc(0.05f, 0.05f, ++l.counter, l.p.refcon);
+            l.next = r == 0.0f ? -1.0 : t + (r > 0 ? r : 0.0);
+        }
+    }
+}
+
+void command(const std::string &name, XPLMCommandPhase phase)
+{
+    auto it = g_cmds.find(name);
+    if (it == g_cmds.end()) {
+        std::printf("  !! unknown command %s\n", name.c_str());
+        return;
+    }
+    for (const auto &h : it->second->handlers) {
+        h.cb(it->second.get(), phase, h.ref);
+    }
+}
+
+void press(const std::string &name)
+{
+    command(name, xplm_CommandBegin);
+    command(name, xplm_CommandEnd);
+}
+
+// Renders all visible windows like X-Plane: ortho projection in boxels (= pixels here).
+void drawFrame(GLFWwindow *win)
+{
+    int fbw, fbh;
+    glfwGetFramebufferSize(win, &fbw, &fbh);
+    glViewport(0, 0, fbw, fbh);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.45f, 0.62f, 0.85f, 1.0f); // "sky" so window opacity is visible
+    glClear(GL_COLOR_BUFFER_BIT);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, kScreenW, 0, kScreenH, -1, 1);
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+    for (std::size_t i = 0; i < g_windows.size(); ++i) {
+        Window &w = *g_windows[i];
+        if (w.visible && w.p.drawWindowFunc) {
+            w.p.drawWindowFunc(&w, w.p.refcon);
+        }
+    }
+}
+
+bool screenshot(GLFWwindow *win, const std::string &file)
+{
+    int w, h;
+    glfwGetFramebufferSize(win, &w, &h);
+    std::vector<unsigned char> px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadBuffer(GL_BACK);
+    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    std::ofstream out(file, std::ios::binary);
+    out << "P6\n" << w << " " << h << "\n255\n";
+    for (int y = h - 1; y >= 0; --y) {
+        out.write(reinterpret_cast<const char *>(px.data()) + static_cast<std::ptrdiff_t>(y) * w * 3, w * 3);
+    }
+    std::printf("  screenshot %s\n", file.c_str());
+    return static_cast<bool>(out);
+}
+
+const Window *mapWindow()
+{
+    return g_windows.empty() ? nullptr : g_windows[0].get(); // created first
+}
+
+int failures = 0;
+void expect(bool ok, const std::string &what)
+{
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", what.c_str());
+    failures += ok ? 0 : 1;
+}
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    if (argc < 7) {
+        std::fprintf(stderr, "usage: %s <plugin.xpl> <X-Plane root> <work dir> <lat> <lon> <heading>\n", argv[0]);
+        return 2;
+    }
+    g_root = argv[2];
+    g_work = argv[3];
+    fs::create_directories(g_work);
+    fs::remove(fs::path(g_work) / "AptNavNG.ini");
+    ref("sim/flightmodel/position/latitude").value = std::atof(argv[4]);
+    ref("sim/flightmodel/position/longitude").value = std::atof(argv[5]);
+    ref("sim/flightmodel/position/true_psi").value = std::atof(argv[6]);
+    ref("sim/flightmodel/failures/onground_any").value = 1;
+
+    if (!glfwInit()) {
+        return 1;
+    }
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE); // default hints: compatibility profile
+    GLFWwindow *win = glfwCreateWindow(kScreenW, kScreenH, "xplm-harness", nullptr, nullptr);
+    if (!win) {
+        return 1;
+    }
+    glfwMakeContextCurrent(win);
+
+    void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    if (!lib) {
+        std::fprintf(stderr, "dlopen: %s\n", dlerror());
+        return 1;
+    }
+    using StartFn = int (*)(char *, char *, char *);
+    using VoidFn = void (*)();
+    using EnableFn = int (*)();
+    auto start = reinterpret_cast<StartFn>(dlsym(lib, "XPluginStart"));
+    auto stop = reinterpret_cast<VoidFn>(dlsym(lib, "XPluginStop"));
+    auto enable = reinterpret_cast<EnableFn>(dlsym(lib, "XPluginEnable"));
+    auto disable = reinterpret_cast<VoidFn>(dlsym(lib, "XPluginDisable"));
+
+    char name[256] = {}, sig[256] = {}, desc[256] = {};
+    const int started = start(name, sig, desc);
+    expect(started == 1, std::string("XPluginStart (") + name + ", " + sig + ")");
+    expect(enable() == 1, "XPluginEnable");
+    expect(g_windows.size() == 2, "two windows created (map, settings)");
+    expect(g_cmds.size() == 11, "11 commands created (" + std::to_string(g_cmds.size()) + ")");
+
+    // Wait for indexing + airport detection
+    auto loaded = [] {
+        for (const auto &l : g_log) {
+            if (l.find("airport ") != std::string::npos && l.find(" loaded in ") != std::string::npos) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const double deadline = now() + 60.0;
+    while (!loaded() && now() < deadline) {
+        runLoops();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    expect(loaded(), "airport detected and loaded");
+
+    press("aptnavng/toggle_map");
+    expect(mapWindow()->visible, "toggle_map shows the map");
+    drawFrame(win);
+    drawFrame(win); // second frame: font texture uploaded on the first
+    screenshot(win, g_work + "/1_map.ppm");
+
+    // Move: one press = one step of 100 px; holding repeats
+    const int l0 = mapWindow()->l, t0 = mapWindow()->t;
+    press("aptnavng/move_right");
+    expect(mapWindow()->l == l0 + 100, "move_right moves 100 px");
+    press("aptnavng/move_down");
+    expect(mapWindow()->t == t0 - 100, "move_down moves 100 px");
+    command("aptnavng/move_left", xplm_CommandBegin);
+    const double holdUntil = now() + 1.0;
+    while (now() < holdUntil) {
+        command("aptnavng/move_left", xplm_CommandContinue);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    command("aptnavng/move_left", xplm_CommandEnd);
+    expect(mapWindow()->l < l0, "holding move_left repeats (left " + std::to_string(mapWindow()->l) + ")");
+
+    press("aptnavng/snap_bottom_right");
+    expect(mapWindow()->r == kScreenW - 20 && mapWindow()->b == 20, "snap_bottom_right with 20 px margin");
+    press("aptnavng/snap_top_left");
+    expect(mapWindow()->l == 20 && mapWindow()->t == kScreenH - 20, "snap_top_left with 20 px margin");
+
+    press("aptnavng/settings");
+    expect(g_windows[1]->visible, "settings command opens the settings window");
+    drawFrame(win);
+    drawFrame(win);
+    screenshot(win, g_work + "/2_settings.ppm");
+    press("aptnavng/settings");
+
+    // Fly away: airborne and out of range -> auto-close
+    ref("sim/flightmodel/failures/onground_any").value = 0;
+    ref("sim/flightmodel/position/latitude").value += 0.5; // ~55 km north
+    const double flyDeadline = now() + 20.0;
+    while (mapWindow()->visible && now() < flyDeadline) {
+        runLoops();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    expect(!mapWindow()->visible, "map closes when leaving the airport airborne");
+
+    disable();
+    stop();
+    expect(fs::exists(fs::path(g_work) / "AptNavNG.ini"), "settings saved on stop");
+    dlclose(lib);
+    glfwDestroyWindow(win);
+    glfwTerminate();
+
+    std::printf("%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}

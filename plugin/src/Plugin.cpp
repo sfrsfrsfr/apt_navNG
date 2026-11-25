@@ -1,0 +1,390 @@
+#include "Plugin.h"
+
+#include "Log.h"
+
+#include "aptdat/AptDatParser.h"
+#include "aptdat/SceneryPacks.h"
+
+#include <XPLMDisplay.h>
+#include <XPLMPlugin.h>
+#include <XPLMUtilities.h>
+
+#include <algorithm>
+#include <chrono>
+
+namespace fs = std::filesystem;
+
+namespace aptnav {
+
+namespace {
+
+constexpr float kLoopInterval = 1.0f;      // airport detection rate (s)
+constexpr float kSaveDelay = 2.0f;         // save settings this long after the last change (s)
+
+fs::path systemPath()
+{
+    char buf[2048] = {};
+    XPLMGetSystemPath(buf); // native paths enabled in XPluginStart
+    return fs::path(buf);
+}
+
+fs::path settingsPath()
+{
+    char buf[2048] = {};
+    XPLMGetPrefsPath(buf); // .../Output/preferences/<X-Plane prefs file>
+    return fs::path(buf).parent_path() / "AptNavNG.ini";
+}
+
+struct ScreenBounds {
+    int left = 0, top = 768, right = 1024, bottom = 0;
+};
+
+ScreenBounds screenBounds()
+{
+    ScreenBounds s;
+    XPLMGetScreenBoundsGlobal(&s.left, &s.top, &s.right, &s.bottom);
+    return s;
+}
+
+} // namespace
+
+// ---------------------------------------------------------------------------
+// Start / stop
+// ---------------------------------------------------------------------------
+
+Plugin::Plugin()
+{
+    xplaneRoot_ = systemPath();
+    settingsFile_ = settingsPath();
+    if (loadSettings(settingsFile_, settings_)) {
+        log::write("settings loaded from " + settingsFile_.string());
+    }
+
+    latRef_ = XPLMFindDataRef("sim/flightmodel/position/latitude");
+    lonRef_ = XPLMFindDataRef("sim/flightmodel/position/longitude");
+    headingRef_ = XPLMFindDataRef("sim/flightmodel/position/true_psi");
+    onGroundRef_ = XPLMFindDataRef("sim/flightmodel/failures/onground_any");
+
+    // Windows
+    const fs::path font = xplaneRoot_ / "Resources" / "fonts" / "DejaVuSans.ttf";
+    WindowParams mapParams;
+    mapParams.font = font;
+    mapParams.fontSize = 14.0f;
+    map_ = std::make_unique<MapWindow>(mapParams, settings_);
+    applyWindowGeometry();
+
+    const ScreenBounds sb = screenBounds();
+    WindowParams setParams;
+    setParams.decorated = true;
+    setParams.acceptInput = true;
+    setParams.title = "AptNavNG Settings";
+    setParams.font = font;
+    setParams.fontSize = 14.0f;
+    const int sw = 460, sh = 620;
+    setParams.left = (sb.left + sb.right - sw) / 2;
+    setParams.right = setParams.left + sw;
+    setParams.top = (sb.top + sb.bottom + sh) / 2;
+    setParams.bottom = setParams.top - sh;
+    settingsWindow_ = std::make_unique<SettingsWindow>(
+        setParams, settings_,
+        SettingsActions{
+            [this] { settingsChanged(); },
+            [this] { return map_->isVisible(); },
+            [this](bool v) { setMapVisible(v); },
+            [this](SnapPosition p) { snapWindow(p); },
+        });
+    XPLMSetWindowResizingLimits(settingsWindow_->id(), 380, 360, 1200, 1600);
+
+    // Commands (bind keys to them in X-Plane's keyboard settings)
+    auto add = [this](const char *name, const char *desc, Command::Handler h) -> XPLMCommandRef {
+        commands_.push_back(std::make_unique<Command>(std::string("aptnavng/") + name, desc, std::move(h)));
+        return commands_.back()->ref();
+    };
+    auto onBegin = [](std::function<void()> f) {
+        return [f = std::move(f)](XPLMCommandPhase phase) {
+            if (phase == xplm_CommandBegin) {
+                f();
+            }
+        };
+    };
+    toggleMapCmd_ = add("toggle_map", "AptNavNG: show/hide the airport map",
+                        onBegin([this] { setMapVisible(!map_->isVisible()); }));
+    const XPLMCommandRef settingsCmd =
+        add("settings", "AptNavNG: open/close settings", onBegin([this] { toggleSettings(); }));
+    add("move_left", "AptNavNG: move map window left", Command::repeating([this] { moveWindow(-settings_.moveStep, 0); }));
+    add("move_right", "AptNavNG: move map window right", Command::repeating([this] { moveWindow(settings_.moveStep, 0); }));
+    add("move_up", "AptNavNG: move map window up", Command::repeating([this] { moveWindow(0, settings_.moveStep); }));
+    add("move_down", "AptNavNG: move map window down", Command::repeating([this] { moveWindow(0, -settings_.moveStep); }));
+    add("snap_top_left", "AptNavNG: map window to top left", onBegin([this] { snapWindow(SnapPosition::TopLeft); }));
+    add("snap_top_right", "AptNavNG: map window to top right", onBegin([this] { snapWindow(SnapPosition::TopRight); }));
+    add("snap_bottom_left", "AptNavNG: map window to bottom left",
+        onBegin([this] { snapWindow(SnapPosition::BottomLeft); }));
+    add("snap_bottom_right", "AptNavNG: map window to bottom right",
+        onBegin([this] { snapWindow(SnapPosition::BottomRight); }));
+    add("snap_centre", "AptNavNG: map window to screen centre", onBegin([this] { snapWindow(SnapPosition::Centre); }));
+
+    // Plugins menu
+    pluginsMenuItem_ = XPLMAppendMenuItem(XPLMFindPluginsMenu(), APTNAV_PLUGIN_NAME, nullptr, 0);
+    menu_ = XPLMCreateMenu(APTNAV_PLUGIN_NAME, XPLMFindPluginsMenu(), pluginsMenuItem_, nullptr, nullptr);
+    menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show airport map", toggleMapCmd_);
+    XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
+    updateMenu();
+
+    // Airport index in the background (no X-Plane API calls on that thread)
+    // Results are logged from the main thread: XPLM calls are not allowed here.
+    indexer_ = std::jthread([this, root = xplaneRoot_](std::stop_token stop) {
+        aptdat::AirportIndex index;
+        const bool ok = index.build(aptdat::readSceneryPacks(root), stop) && index.size() > 0;
+        if (stop.stop_requested()) {
+            return;
+        }
+        if (ok) {
+            index_ = std::move(index);
+            indexReady_.store(true, std::memory_order_release);
+        } else {
+            indexFailed_.store(true, std::memory_order_release);
+        }
+    });
+
+    XPLMCreateFlightLoop_t loop{};
+    loop.structSize = sizeof(loop);
+    loop.phase = xplm_FlightLoop_Phase_AfterFlightModel;
+    loop.callbackFunc = flightLoopCb;
+    loop.refcon = this;
+    loop_ = XPLMCreateFlightLoop(&loop);
+}
+
+Plugin::~Plugin()
+{
+    indexer_.request_stop();
+    if (indexer_.joinable()) {
+        indexer_.join();
+    }
+    if (loop_) {
+        XPLMDestroyFlightLoop(loop_);
+    }
+    saveSettingsNow();
+    if (menu_) {
+        XPLMDestroyMenu(menu_);
+    }
+    if (pluginsMenuItem_ >= 0) {
+        XPLMRemoveMenuItem(XPLMFindPluginsMenu(), pluginsMenuItem_);
+    }
+    commands_.clear();
+    settingsWindow_.reset();
+    map_.reset();
+}
+
+void Plugin::enable()
+{
+    XPLMScheduleFlightLoop(loop_, -1.0f, 1);
+}
+
+void Plugin::disable()
+{
+    XPLMScheduleFlightLoop(loop_, 0.0f, 1);
+    setMapVisible(false);
+    settingsWindow_->setVisible(false);
+    saveSettingsNow();
+}
+
+void Plugin::receiveMessage(int message, void *)
+{
+    if (message == XPLM_MSG_AIRPORT_LOADED) {
+        // New flight / relocation: re-detect right away, no auto-close from the old state
+        wasInRange_ = false;
+        XPLMScheduleFlightLoop(loop_, -1.0f, 1);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Flight loop: airport detection, auto-close, deferred settings save
+// ---------------------------------------------------------------------------
+
+float Plugin::flightLoopCb(float, float, int, void *ref)
+{
+    return static_cast<Plugin *>(ref)->flightLoop();
+}
+
+float Plugin::flightLoop()
+{
+    const float now = XPLMGetElapsedTime();
+    if (settingsDirty_ && now - dirtySince_ >= kSaveDelay) {
+        saveSettingsNow();
+    }
+
+    if (indexFailed_.exchange(false)) {
+        log::write("no airports found below " + xplaneRoot_.string());
+        map_->setMessage("No airport data found");
+    }
+    if (!indexReady_.load(std::memory_order_acquire)) {
+        if (!airport_) {
+            map_->setMessage("Indexing airports...");
+        }
+        return kLoopInterval;
+    }
+    if (!locator_) {
+        log::write(std::to_string(index_.size()) + " airports indexed from " + std::to_string(index_.files().size()) +
+                   " apt.dat files");
+        map_->setMessage("");
+        locator_ = std::make_unique<aptmap::AirportLocator>(
+            index_, [this](const aptdat::IndexedAirport &e) -> std::optional<aptmap::AirportArea> {
+                auto apt = aptdat::parseAirport(index_.files()[e.fileIndex], e.offset);
+                if (!apt) {
+                    return std::nullopt;
+                }
+                return aptmap::computeArea(*apt);
+            });
+    }
+
+    const auto aircraft = readAircraft();
+    map_->setAircraft(aircraft);
+    if (aircraft) {
+        updateAirport(*aircraft);
+    }
+    updateMenu();
+
+    // Detection runs once per second; while areas are still loading, sooner
+    return locator_->current().pending ? 0.2f : kLoopInterval;
+}
+
+std::optional<AircraftState> Plugin::readAircraft() const
+{
+    if (!latRef_ || !lonRef_) {
+        return std::nullopt;
+    }
+    AircraftState a;
+    a.position = {XPLMGetDatad(latRef_), XPLMGetDatad(lonRef_)};
+    a.headingDeg = headingRef_ ? XPLMGetDataf(headingRef_) : 0.0f;
+    a.onGround = onGroundRef_ ? XPLMGetDatai(onGroundRef_) != 0 : true;
+    return a;
+}
+
+void Plugin::updateAirport(const AircraftState &aircraft)
+{
+    const auto r = locator_->update(aircraft.position);
+    if (r.pending) {
+        return;
+    }
+
+    const bool inRange = r.airport != nullptr;
+    if (inRange && r.airport->ident != airportIdent_) {
+        loadAirport(*r.airport);
+    }
+    if (!inRange && wasInRange_ && !aircraft.onGround && map_->isVisible()) {
+        // Left the airport in the air: close. The user reopens it (command/menu).
+        log::write("left " + airportIdent_ + " airborne: closing the map");
+        setMapVisible(false);
+    }
+    if (!airport_) {
+        map_->setMessage(inRange ? "" : "No airport within 1 NM");
+    }
+    wasInRange_ = inRange;
+}
+
+void Plugin::loadAirport(const aptdat::IndexedAirport &entry)
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    auto apt = aptdat::parseAirport(index_.files()[entry.fileIndex], entry.offset);
+    if (!apt) {
+        log::write("could not parse " + entry.ident);
+        return;
+    }
+    geometry_ = aptmap::buildMapGeometry(*apt);
+    airport_ = std::move(apt);
+    airportIdent_ = entry.ident;
+    map_->setAirport(&geometry_, airport_->ident + "  " + airport_->name);
+    map_->setMessage("");
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    log::write("airport " + entry.ident + " loaded in " + std::to_string(ms) + " ms");
+}
+
+// ---------------------------------------------------------------------------
+// Windows
+// ---------------------------------------------------------------------------
+
+void Plugin::setMapVisible(bool visible)
+{
+    if (visible) {
+        applyWindowGeometry(); // screen size may have changed since
+    }
+    map_->setVisible(visible);
+    updateMenu();
+}
+
+void Plugin::toggleSettings()
+{
+    settingsWindow_->setVisible(!settingsWindow_->isVisible());
+}
+
+void Plugin::applyWindowGeometry()
+{
+    const ScreenBounds sb = screenBounds();
+    Settings &s = settings_;
+    const int w = s.windowWidth, h = s.windowHeight;
+    // Keep the window on screen (as far as it fits)
+    s.windowLeft = std::clamp(s.windowLeft, 0, std::max(0, (sb.right - sb.left) - w));
+    s.windowTop = std::clamp(s.windowTop, 0, std::max(0, (sb.top - sb.bottom) - h));
+    const int left = sb.left + s.windowLeft;
+    const int top = sb.top - s.windowTop;
+    map_->setGeometry(left, top, left + w, top - h);
+}
+
+void Plugin::moveWindow(int dx, int dy)
+{
+    settings_.windowLeft += dx;
+    settings_.windowTop -= dy; // dy > 0 = up; windowTop counts down from the top edge
+    applyWindowGeometry();
+    settingsChanged();
+}
+
+void Plugin::snapWindow(SnapPosition where)
+{
+    const ScreenBounds sb = screenBounds();
+    const int sw = sb.right - sb.left, sh = sb.top - sb.bottom;
+    const int w = settings_.windowWidth, h = settings_.windowHeight, m = settings_.snapMargin;
+    switch (where) {
+    case SnapPosition::TopLeft:     settings_.windowLeft = m;          settings_.windowTop = m;          break;
+    case SnapPosition::TopRight:    settings_.windowLeft = sw - w - m; settings_.windowTop = m;          break;
+    case SnapPosition::BottomLeft:  settings_.windowLeft = m;          settings_.windowTop = sh - h - m; break;
+    case SnapPosition::BottomRight: settings_.windowLeft = sw - w - m; settings_.windowTop = sh - h - m; break;
+    case SnapPosition::Centre:      settings_.windowLeft = (sw - w) / 2; settings_.windowTop = (sh - h) / 2; break;
+    }
+    applyWindowGeometry();
+    settingsChanged();
+}
+
+// ---------------------------------------------------------------------------
+// Settings and menu
+// ---------------------------------------------------------------------------
+
+void Plugin::settingsChanged()
+{
+    applyWindowGeometry(); // size may have changed
+    if (!settingsDirty_) {
+        settingsDirty_ = true;
+    }
+    dirtySince_ = XPLMGetElapsedTime();
+}
+
+void Plugin::saveSettingsNow()
+{
+    if (!settingsDirty_) {
+        return;
+    }
+    if (saveSettings(settingsFile_, settings_)) {
+        settingsDirty_ = false;
+    } else {
+        log::write("could not save settings to " + settingsFile_.string());
+        settingsDirty_ = false; // don't retry every second
+    }
+}
+
+void Plugin::updateMenu()
+{
+    if (menu_ && menuShowMap_ >= 0) {
+        XPLMCheckMenuItem(menu_, menuShowMap_, map_->isVisible() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+    }
+}
+
+} // namespace aptnav

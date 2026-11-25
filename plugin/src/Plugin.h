@@ -1,0 +1,90 @@
+#pragma once
+
+// Plugin core: owns settings, the airport index, the airport locator, the
+// map and settings windows, commands, the Plugins menu entry and the flight
+// loop. Created in XPluginStart, destroyed in XPluginStop.
+
+#include "Command.h"
+#include "MapWindow.h"
+#include "Settings.h"
+#include "SettingsWindow.h"
+
+#include "aptdat/Airport.h"
+#include "aptdat/AirportIndex.h"
+#include "aptmap/AirportLocator.h"
+#include "aptmap/MapGeometry.h"
+
+#include <XPLMDataAccess.h>
+#include <XPLMMenus.h>
+#include <XPLMProcessing.h>
+
+#include <atomic>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace aptnav {
+
+class Plugin {
+public:
+    Plugin();
+    ~Plugin();
+    Plugin(const Plugin &) = delete;
+    Plugin &operator=(const Plugin &) = delete;
+
+    void enable();
+    void disable();
+    void receiveMessage(int message, void *param);
+
+private:
+    static float flightLoopCb(float, float, int, void *ref);
+    float flightLoop();
+
+    std::optional<AircraftState> readAircraft() const;
+    void updateAirport(const AircraftState &aircraft);
+    void loadAirport(const aptdat::IndexedAirport &entry);
+
+    void setMapVisible(bool visible);
+    void toggleSettings();
+    void moveWindow(int dx, int dy);
+    void snapWindow(SnapPosition where);
+    void applyWindowGeometry();   // settings -> X-Plane window (clamped to the screen)
+    void settingsChanged();
+    void saveSettingsNow();
+    void updateMenu();
+
+    std::filesystem::path xplaneRoot_;
+    std::filesystem::path settingsFile_;
+    Settings              settings_;
+    bool                  settingsDirty_ = false;
+    float                 dirtySince_ = 0.0f;
+
+    // Airport index, built in the background
+    aptdat::AirportIndex  index_;     // written by indexer_ before indexReady_ = true
+    std::atomic<bool>     indexReady_{false};
+    std::atomic<bool>     indexFailed_{false};
+    std::jthread          indexer_;
+
+    std::unique_ptr<aptmap::AirportLocator> locator_;
+    std::optional<aptdat::Airport>          airport_;
+    aptmap::MapGeometry                     geometry_;
+    std::string                             airportIdent_;
+    bool                                    wasInRange_ = false;
+
+    std::unique_ptr<MapWindow>      map_;
+    std::unique_ptr<SettingsWindow> settingsWindow_;
+
+    std::vector<std::unique_ptr<Command>> commands_;
+    XPLMCommandRef                        toggleMapCmd_ = nullptr;
+    XPLMMenuID                            menu_ = nullptr;
+    int                                   pluginsMenuItem_ = -1;
+    int                                   menuShowMap_ = -1;
+
+    XPLMFlightLoopID loop_ = nullptr;
+    XPLMDataRef      latRef_ = nullptr, lonRef_ = nullptr, headingRef_ = nullptr, onGroundRef_ = nullptr;
+};
+
+} // namespace aptnav

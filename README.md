@@ -44,6 +44,42 @@ The plugin is written to `build/<preset>/AptNavNG/lin_x64/AptNavNG.xpl`
 cmake --install build/debug --prefix "$HOME/X-Plane 12/Resources/plugins"
 ```
 
+## Plugin
+
+A borderless map window that shows the airport the user aircraft is at. It
+ignores the mouse (pure overlay); everything is controlled through commands and
+the settings window.
+
+- **Airport detection** (once per second): the airport whose area contains the
+  aircraft (boundary, else the outline of its pavements/runways/taxiways), else
+  the nearest one within 1 NM. When the aircraft leaves that range airborne, the
+  map closes; it only reopens when you open it.
+- **Plugins menu → AptNavNG**: *Show airport map*, *Settings...*
+- **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): window size,
+  move step, snap margin, background opacity, surface & label opacity, whole
+  airport or follow aircraft (with zoom), heading up, map layers.
+
+Commands (assign keys in X-Plane's keyboard settings):
+
+| Command                                   | Action                                    |
+|-------------------------------------------|-------------------------------------------|
+| `aptnavng/toggle_map`                     | Show/hide the map                         |
+| `aptnavng/settings`                       | Open/close the settings window            |
+| `aptnavng/move_left` / `_right` / `_up` / `_down` | Move the map by the step size (repeats while held) |
+| `aptnavng/snap_top_left` / `_top_right` / `_bottom_left` / `_bottom_right` / `_centre` | Snap the map to a screen corner / centre |
+
+### Testing without X-Plane (Linux)
+
+`xplm-harness` loads the built `.xpl`, provides the XPLM functions it uses on
+top of a real OpenGL context and runs a scripted session (indexing, airport
+detection, rendering, move/snap commands, settings window, auto-close,
+settings saved), writing screenshots to the work directory:
+
+```bash
+build/debug/tests/xplm_harness/xplm-harness build/debug/AptNavNG/lin_x64/AptNavNG.xpl \
+    "$HOME/X-Plane 12" /tmp/aptnav-harness 48.3537 11.7861 80
+```
+
 ## aptnav-viewer
 
 Desktop map viewer for developing the map without starting X-Plane.

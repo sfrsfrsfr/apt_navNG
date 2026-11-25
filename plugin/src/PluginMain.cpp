@@ -1,7 +1,7 @@
-// X-Plane plugin entry points. Keep this file thin: forward to a plugin
-// object once there is one (window, commands, airport loading).
+// X-Plane plugin entry points. Everything else lives in Plugin.
 
 #include "Log.h"
+#include "Plugin.h"
 
 #include "aptnav/Version.h"
 
@@ -10,9 +10,13 @@
 #include <XPLMUtilities.h>
 
 #include <cstring>
+#include <exception>
+#include <memory>
 #include <string>
 
 namespace {
+
+std::unique_ptr<aptnav::Plugin> g_plugin;
 
 void copyOut(char *dst, const char *src)
 {
@@ -33,40 +37,39 @@ PLUGIN_API int XPluginStart(char *outName, char *outSig, char *outDesc)
     XPLMEnableFeature("XPLM_USE_NATIVE_WIDGET_WINDOWS", 1);
 
     aptnav::log::write(std::string("version ") + aptnav::kVersion + " starting");
-    // TODO: create commands, menu; start background airport index build.
+    try {
+        g_plugin = std::make_unique<aptnav::Plugin>();
+    } catch (const std::exception &e) {
+        aptnav::log::write(std::string("start failed: ") + e.what());
+        return 0;
+    }
     return 1;
 }
 
 PLUGIN_API void XPluginStop(void)
 {
-    // TODO: stop worker threads, destroy commands/menu/windows.
+    g_plugin.reset();
     aptnav::log::write("stopped");
 }
 
 PLUGIN_API int XPluginEnable(void)
 {
-    // TODO: register flight loop.
+    if (g_plugin) {
+        g_plugin->enable();
+    }
     return 1;
 }
 
 PLUGIN_API void XPluginDisable(void)
 {
-    // TODO: unregister flight loop, save settings.
+    if (g_plugin) {
+        g_plugin->disable();
+    }
 }
 
 PLUGIN_API void XPluginReceiveMessage(XPLMPluginID from, int msg, void *param)
 {
-    (void)param;
-    if (from != XPLM_PLUGIN_XPLANE) {
-        return;
-    }
-    switch (msg) {
-    case XPLM_MSG_PLANE_LOADED:   // param = plane index, 0 = user aircraft
-    case XPLM_MSG_AIRPORT_LOADED:
-    case XPLM_MSG_SCENERY_LOADED:
-        // TODO: react (reload settings, select airport, refresh index).
-        break;
-    default:
-        break;
+    if (from == XPLM_PLUGIN_XPLANE && g_plugin) {
+        g_plugin->receiveMessage(msg, param);
     }
 }

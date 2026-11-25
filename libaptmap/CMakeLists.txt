@@ -5,6 +5,7 @@ include(ThirdParty)
 aptnav_add_earcut()
 
 add_library(aptmap STATIC
+    src/AirportLocator.cpp
     src/Camera.cpp
     src/MapGeometry.cpp
     src/Projection.cpp
@@ -15,7 +16,7 @@ target_link_libraries(aptmap
     PUBLIC  AptNav::aptdat
     PRIVATE earcut AptNav::warnings)
 
-if(APTNAV_BUILD_VIEWER)
+if(APTNAV_BUILD_VIEWER OR APTNAV_BUILD_PLUGIN)
     aptnav_add_imgui()
     add_library(aptmap_imgui STATIC src/MapRenderer.cpp)
     add_library(AptNav::aptmap_imgui ALIAS aptmap_imgui)

@@ -5,6 +5,10 @@
 
 include(FetchContent)
 
+# Linux: link classic libGL.so.1 (not GLVND's libOpenGL.so.0); that is what
+# X-Plane plugins conventionally use and it always resolves to X-Plane's context.
+set(OpenGL_GL_PREFERENCE LEGACY)
+
 function(aptnav_add_earcut)
     if(TARGET earcut)
         return()
@@ -41,6 +45,22 @@ function(aptnav_add_imgui)
     # 32-bit draw indices: airport meshes can exceed 64K vertices
     target_compile_definitions(imgui PUBLIC IMGUI_USER_CONFIG="imconfig_aptnav.h")
     target_compile_features(imgui PUBLIC cxx_std_20)
+endfunction()
+
+# OpenGL2 backend for the X-Plane plugin: only its texture upload is used
+# (drawing goes through X-Plane's GL state, see plugin/src/ImGuiXpWindow.cpp).
+function(aptnav_add_imgui_opengl2)
+    if(TARGET imgui_opengl2)
+        return()
+    endif()
+    aptnav_add_imgui()
+    find_package(OpenGL REQUIRED)
+    get_target_property(_imgui_src imgui SOURCES)
+    list(GET _imgui_src 0 _first)
+    get_filename_component(_imgui_dir "${_first}" DIRECTORY)
+    add_library(imgui_opengl2 STATIC "${_imgui_dir}/backends/imgui_impl_opengl2.cpp")
+    target_include_directories(imgui_opengl2 SYSTEM PUBLIC "${_imgui_dir}/backends")
+    target_link_libraries(imgui_opengl2 PUBLIC imgui OpenGL::GL)
 endfunction()
 
 # Backends for the desktop viewer (GLFW + OpenGL 3)

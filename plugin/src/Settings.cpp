@@ -1,0 +1,196 @@
+#include "Settings.h"
+
+#include <algorithm>
+#include <fstream>
+#include <istream>
+#include <locale>
+#include <ostream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+namespace aptnav {
+
+namespace {
+
+std::string_view trim(std::string_view s)
+{
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
+// Locale-independent number parsing ("0.5" regardless of the user's locale)
+template <typename T>
+bool parse(std::string_view text, T &out)
+{
+    std::istringstream in{std::string(text)};
+    in.imbue(std::locale::classic());
+    T v{};
+    in >> v;
+    if (!in || in.peek() != std::char_traits<char>::eof()) {
+        return false;
+    }
+    out = v;
+    return true;
+}
+
+bool parseBool(std::string_view text, bool &out)
+{
+    if (text == "1" || text == "true" || text == "yes" || text == "on") {
+        out = true;
+        return true;
+    }
+    if (text == "0" || text == "false" || text == "no" || text == "off") {
+        out = false;
+        return true;
+    }
+    return false;
+}
+
+// One table drives reading and writing, so keys cannot drift apart.
+template <typename Fn>
+void forEachBool(Settings &s, Fn &&fn)
+{
+    fn("heading_up", s.headingUp);
+    fn("layer_boundary", s.layers.boundary);
+    fn("layer_pavements", s.layers.pavements);
+    fn("layer_runways", s.layers.runways);
+    fn("layer_lines", s.layers.lines);
+    fn("layer_taxi_network", s.layers.taxiNetwork);
+    fn("layer_runway_labels", s.layers.runwayLabels);
+    fn("layer_taxiway_labels", s.layers.taxiwayLabels);
+    fn("layer_parking", s.layers.startups);
+    fn("layer_parking_labels", s.layers.startupLabels);
+}
+
+template <typename Fn>
+void forEachInt(Settings &s, Fn &&fn)
+{
+    fn("window_width", s.windowWidth);
+    fn("window_height", s.windowHeight);
+    fn("window_left", s.windowLeft);
+    fn("window_top", s.windowTop);
+    fn("move_step", s.moveStep);
+    fn("snap_margin", s.snapMargin);
+}
+
+template <typename Fn>
+void forEachFloat(Settings &s, Fn &&fn)
+{
+    fn("background_opacity", s.backgroundOpacity);
+    fn("surface_opacity", s.surfaceOpacity);
+    fn("follow_metres_per_pixel", s.followMetresPerPixel);
+}
+
+} // namespace
+
+void Settings::clamp()
+{
+    windowWidth = std::clamp(windowWidth, 200, 4000);
+    windowHeight = std::clamp(windowHeight, 150, 4000);
+    windowLeft = std::clamp(windowLeft, -20000, 20000);
+    windowTop = std::clamp(windowTop, -20000, 20000);
+    moveStep = std::clamp(moveStep, 1, 2000);
+    snapMargin = std::clamp(snapMargin, 0, 500);
+    backgroundOpacity = std::clamp(backgroundOpacity, 0.0f, 1.0f);
+    surfaceOpacity = std::clamp(surfaceOpacity, 0.0f, 1.0f);
+    followMetresPerPixel = std::clamp(followMetresPerPixel, 0.05f, 20.0f);
+}
+
+Settings readSettings(std::istream &in)
+{
+    Settings s;
+    std::string line;
+    while (std::getline(in, line)) {
+        std::string_view l = trim(line);
+        if (l.empty() || l.front() == '#' || l.front() == ';') {
+            continue;
+        }
+        const auto eq = l.find('=');
+        if (eq == std::string_view::npos) {
+            continue;
+        }
+        const std::string_view key = trim(l.substr(0, eq));
+        const std::string_view value = trim(l.substr(eq + 1));
+
+        if (key == "view_mode") {
+            if (value == "fit") {
+                s.viewMode = ViewMode::FitAirport;
+            } else if (value == "follow") {
+                s.viewMode = ViewMode::FollowAircraft;
+            }
+            continue;
+        }
+        forEachBool(s, [&](std::string_view k, bool &v) {
+            if (k == key) {
+                parseBool(value, v);
+            }
+        });
+        forEachInt(s, [&](std::string_view k, int &v) {
+            if (k == key) {
+                parse(value, v);
+            }
+        });
+        forEachFloat(s, [&](std::string_view k, float &v) {
+            if (k == key) {
+                parse(value, v);
+            }
+        });
+    }
+    s.clamp();
+    return s;
+}
+
+void writeSettings(std::ostream &out, const Settings &settings)
+{
+    Settings s = settings; // forEach* need non-const access
+    std::ostringstream o;
+    o.imbue(std::locale::classic());
+    o << "# AptNavNG settings (written by the plugin; edit while X-Plane is not running)\n";
+    o << "view_mode = " << (s.viewMode == ViewMode::FollowAircraft ? "follow" : "fit") << "\n";
+    forEachInt(s, [&](std::string_view k, int &v) { o << k << " = " << v << "\n"; });
+    forEachFloat(s, [&](std::string_view k, float &v) { o << k << " = " << v << "\n"; });
+    forEachBool(s, [&](std::string_view k, bool &v) { o << k << " = " << (v ? 1 : 0) << "\n"; });
+    out << o.str();
+}
+
+bool loadSettings(const std::filesystem::path &file, Settings &settings)
+{
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        return false;
+    }
+    settings = readSettings(in);
+    return true;
+}
+
+bool saveSettings(const std::filesystem::path &file, const Settings &settings)
+{
+    auto tmp = file;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) {
+            return false;
+        }
+        writeSettings(out, settings);
+        if (!out.flush()) {
+            return false;
+        }
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, file, ec);
+    if (ec) {
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    return true;
+}
+
+} // namespace aptnav
