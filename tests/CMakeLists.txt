@@ -15,6 +15,7 @@ include(Catch)
 add_executable(aptdat_tests
     test_airport_index.cpp
     test_aptdat_parser.cpp
+    test_geometry.cpp
     test_scenery_packs.cpp
     test_text_utils.cpp
 )

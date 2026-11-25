@@ -14,21 +14,34 @@ namespace aptdat::detail {
 
 inline constexpr std::size_t kDefaultChunkSize = std::size_t{4} << 20;
 
+struct ReadOptions {
+    std::uint64_t startOffset = 0;               // byte offset to start reading at
+    std::size_t   chunkSize = kDefaultChunkSize; // read buffer size (grows for long lines)
+};
+
 // Calls fn(std::string_view line, std::uint64_t offset) for each line of the
 // file. `line` has no '\n' / '\r\n'; `offset` is the byte offset of its first
 // character. fn returns false to stop early.
-// Returns false if the file could not be opened.
+// Returns false if the file could not be opened or startOffset is past its end.
 template <typename Fn>
-bool forEachLine(const std::filesystem::path &file, Fn &&fn, std::size_t chunkSize = kDefaultChunkSize)
+bool forEachLine(const std::filesystem::path &file, Fn &&fn, ReadOptions opt = {})
 {
     std::ifstream in(file, std::ios::binary);
     if (!in) {
         return false;
     }
+    if (opt.startOffset > 0) {
+        in.seekg(0, std::ios::end);
+        const auto size = static_cast<std::uint64_t>(in.tellg());
+        if (!in || opt.startOffset > size) {
+            return false;
+        }
+        in.seekg(static_cast<std::streamoff>(opt.startOffset));
+    }
 
-    std::vector<char> buf(chunkSize > 0 ? chunkSize : 1);
-    std::size_t   carry = 0; // bytes of an unfinished line at buf[0]
-    std::uint64_t base  = 0; // file offset of buf[0]
+    std::vector<char> buf(opt.chunkSize > 0 ? opt.chunkSize : 1);
+    std::size_t   carry = 0;               // bytes of an unfinished line at buf[0]
+    std::uint64_t base  = opt.startOffset; // file offset of buf[0]
 
     auto emit = [&fn](const char *p, std::size_t len, std::uint64_t offset) {
         if (len > 0 && p[len - 1] == '\r') {

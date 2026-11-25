@@ -56,8 +56,30 @@ TEST_CASE("forEachLine matches a naive split for any chunk size", "[text]")
     REQUIRE(forEachLine(file, [&](std::string_view line, std::uint64_t off) {
         got.emplace_back(std::string(line), off);
         return true;
-    }, chunk));
+    }, {.chunkSize = chunk}));
     CHECK(got == naiveSplit(content));
+}
+
+TEST_CASE("forEachLine starts at an offset", "[text]")
+{
+    const std::string content = "first\nsecond\r\nthird";
+    TempRoot root;
+    const auto file = root.write("f.txt", content);
+
+    const auto chunk = GENERATE(std::size_t{1}, std::size_t{4}, kDefaultChunkSize);
+    Lines got;
+    REQUIRE(forEachLine(file, [&](std::string_view line, std::uint64_t off) {
+        got.emplace_back(std::string(line), off);
+        return true;
+    }, {.startOffset = 6, .chunkSize = chunk}));
+    CHECK(got == Lines{{"second", 6}, {"third", 14}});
+
+    int calls = 0;
+    CHECK(forEachLine(file, [&](std::string_view, std::uint64_t) { return ++calls, true; },
+                      {.startOffset = content.size()}));
+    CHECK(calls == 0);
+    CHECK_FALSE(forEachLine(file, [](std::string_view, std::uint64_t) { return true; },
+                            {.startOffset = content.size() + 1}));
 }
 
 TEST_CASE("forEachLine stops early and reports missing files", "[text]")

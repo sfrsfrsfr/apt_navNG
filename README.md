@@ -38,6 +38,14 @@ The plugin is written to `build/<preset>/AptNavNG/lin_x64/AptNavNG.xpl`
 cmake --install build/debug --prefix "$HOME/X-Plane 12/Resources/plugins"
 ```
 
+## aptdat-dump
+
+```bash
+build/debug/tools/aptdat-dump "$HOME/X-Plane 12"          # scenery packs + index statistics
+build/debug/tools/aptdat-dump "$HOME/X-Plane 12" EDDM     # index entry + parsed airport summary
+build/debug/tools/aptdat-dump "$HOME/X-Plane 12" --all    # parse every airport (stress test)
+```
+
 ## Options
 
 | Variable               | Default            | Meaning                                       |
