@@ -23,7 +23,7 @@ struct MapStyle {
     ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
 
     static MapStyle dark();     // desktop viewer
-    static MapStyle overlay();  // in-sim window: opaque grey background, opaque surfaces and labels
+    static MapStyle overlay();  // in-sim window: opaque black background, opaque surfaces and labels
 
     // Copy with alpha set from two opacities (0..1): `background` for the map
     // background; `surfaces` for pavements, runways, helipads and label backgrounds.

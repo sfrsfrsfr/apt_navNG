@@ -43,16 +43,16 @@ MapStyle MapStyle::dark()
 MapStyle MapStyle::overlay()
 {
     MapStyle s = dark();
-    s.background = IM_COL32(96, 100, 106, 255);   // opaque grey
-    s.boundary = IM_COL32(140, 146, 140, 255);
-    s.hard = IM_COL32(56, 60, 66, 255);
-    s.soft = IM_COL32(72, 104, 62, 255);
-    s.water = IM_COL32(44, 84, 134, 255);
+    s.background = IM_COL32(0, 0, 0, 255);          // opaque black
+    s.boundary = IM_COL32(70, 78, 70, 255);
+    s.hard = IM_COL32(64, 68, 74, 255);             // pavements: mid grey
+    s.soft = IM_COL32(60, 88, 52, 255);
+    s.water = IM_COL32(40, 76, 124, 255);
     s.transparentOutline = IM_COL32(70, 74, 80, 255);
-    s.runway = IM_COL32(28, 30, 34, 255);
-    s.runwaySoft = IM_COL32(60, 92, 52, 255);
+    s.runway = IM_COL32(128, 132, 140, 255);        // runways: light grey, stand out on black
+    s.runwaySoft = IM_COL32(70, 98, 60, 255);
     s.runwayWater = IM_COL32(50, 90, 140, 255);
-    s.labelBackground = IM_COL32(16, 18, 22, 255);  // opaque label boxes
+    s.labelBackground = IM_COL32(24, 26, 30, 255);  // opaque label boxes
     return s;
 }
 

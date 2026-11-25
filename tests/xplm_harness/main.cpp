@@ -300,6 +300,10 @@ void drawFrame(GLFWwindow *win)
     glOrtho(0, kScreenW, 0, kScreenH, -1, 1);
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
+    // X-Plane leaves back-face culling on when it calls plugin draw callbacks;
+    // plugins must not depend on triangle winding.
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
     for (std::size_t i = 0; i < g_windows.size(); ++i) {
         Window &w = *g_windows[i];
         if (w.visible && w.p.drawWindowFunc) {
@@ -445,7 +449,8 @@ int main(int argc, char **argv)
 
     // Fly away: airborne and out of range -> auto-close
     ref("sim/flightmodel/failures/onground_any").value = 0;
-    ref("sim/flightmodel/position/latitude").value += 0.5; // ~55 km north
+    ref("sim/flightmodel/position/latitude").value = 35.0; // mid Atlantic: no airport anywhere near
+    ref("sim/flightmodel/position/longitude").value = -40.0;
     const double flyDeadline = now() + 20.0;
     while (mapWindow()->visible && now() < flyDeadline) {
         runLoops();

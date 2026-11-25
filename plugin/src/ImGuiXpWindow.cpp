@@ -300,6 +300,15 @@ void ImGuiXpWindow::render(ImDrawData *data, int left, int top)
     glGetIntegerv(GL_SCISSOR_BOX, oldScissor);
     glEnable(GL_SCISSOR_TEST);
 
+    // X-Plane may leave back-face culling on. ImGui triangles have no defined
+    // winding (earcut output follows the scenery ring direction, and the y flip
+    // below reverses everything), so culling would drop parts of the map.
+    const GLboolean cullWasOn = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
+    GLint oldPolygonMode[2];
+    glGetIntegerv(GL_POLYGON_MODE, oldPolygonMode);
+    glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+
     glPushMatrix();
     // ImGui: origin top-left, y down -> boxels: origin bottom-left, y up
     glTranslatef(static_cast<GLfloat>(left), static_cast<GLfloat>(top), 0.0f);
@@ -348,6 +357,11 @@ void ImGuiXpWindow::render(ImDrawData *data, int left, int top)
     glDisableClientState(GL_VERTEX_ARRAY);
     glPopMatrix();
 
+    glPolygonMode(GL_FRONT, static_cast<GLenum>(oldPolygonMode[0]));
+    glPolygonMode(GL_BACK, static_cast<GLenum>(oldPolygonMode[1]));
+    if (cullWasOn) {
+        glEnable(GL_CULL_FACE);
+    }
     glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
     if (!scissorWasOn) {
         glDisable(GL_SCISSOR_TEST);
