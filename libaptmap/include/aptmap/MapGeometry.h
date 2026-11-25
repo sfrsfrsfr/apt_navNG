@@ -1,0 +1,104 @@
+#pragma once
+
+// Render-ready geometry of one airport in local metres (see Projection.h):
+// triangulated pavements, runway rectangles, painted lines split by type,
+// taxi network, startup locations and pre-placed taxiway labels.
+// Built once per airport; contains no rendering API.
+
+#include "aptmap/Projection.h"
+
+#include "aptdat/Airport.h"
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace aptmap {
+
+enum class SurfaceClass { Hard, Soft, Water, Transparent };
+SurfaceClass classifySurface(int surfaceCode);
+
+// Painted line categories (apt.dat line type codes collapsed for a map).
+enum class LineClass { Centreline, Edge, RunwayHold, OtherHold, White, Other };
+LineClass classifyLine(int lineType);
+
+struct Bounds {
+    Vec2 min{1e30f, 1e30f};
+    Vec2 max{-1e30f, -1e30f};
+
+    bool valid() const { return min.x <= max.x && min.y <= max.y; }
+    void add(Vec2 p);
+};
+
+struct Mesh {
+    std::vector<Vec2>          vertices;
+    std::vector<std::uint32_t> indices;  // triangles
+};
+
+struct AreaShape {
+    SurfaceClass                   surface = SurfaceClass::Hard;
+    Mesh                           mesh;
+    std::vector<std::vector<Vec2>> outlines;  // flattened rings (outer first)
+};
+
+struct LineShape {
+    LineClass         cls = LineClass::Other;
+    std::vector<Vec2> points;                 // polyline; closed rings repeat the first point
+};
+
+struct RunwayShape {
+    std::array<Vec2, 4>        corners;       // e0+p, e1+p, e1-p, e0-p
+    std::array<Vec2, 2>        ends;
+    std::array<std::string, 2> names;
+    float                      widthM = 0.0f;
+    float                      lengthM = 0.0f;
+    SurfaceClass               surface = SurfaceClass::Hard;
+};
+
+struct HelipadShape {
+    std::array<Vec2, 4> corners;
+    Vec2                centre;
+    std::string         name;
+};
+
+struct TaxiEdgeShape {
+    Vec2        a, b;
+    bool        isRunway = false;
+    bool        inActiveZone = false;
+    std::string name;
+};
+
+struct StartupShape {
+    Vec2                pos;
+    float               headingDeg = 0.0f;
+    aptdat::StartupType type = aptdat::StartupType::Misc;
+    std::string         name;
+};
+
+struct Label {
+    Vec2        pos;
+    std::string text;
+};
+
+struct MapGeometry {
+    LocalProjection                projection;
+    std::vector<std::vector<Vec2>> boundaries;     // airport boundary rings
+    std::vector<AreaShape>         pavements;
+    std::vector<RunwayShape>       runways;
+    std::vector<HelipadShape>      helipads;
+    std::vector<LineShape>         lines;
+    std::vector<TaxiEdgeShape>     taxiEdges;
+    std::vector<Label>             taxiwayLabels;  // one per taxiway stretch
+    std::vector<StartupShape>      startups;
+    Bounds                         bounds;
+};
+
+struct GeometryOptions {
+    double curveSegmentM = 2.0;      // Bezier flattening step
+    double taxiLabelSpacingM = 300;  // min. distance between labels of the same taxiway
+};
+
+MapGeometry buildMapGeometry(const aptdat::Airport &airport, const GeometryOptions &options = {});
+
+} // namespace aptmap

@@ -10,6 +10,7 @@ project(AptNavNG
 # ---------------------------------------------------------------------------
 option(APTNAV_BUILD_PLUGIN "Build the X-Plane plugin (.xpl)"           ON)
 option(APTNAV_BUILD_TOOLS  "Build command line tools (aptdat-dump)"    ON)
+option(APTNAV_BUILD_VIEWER "Build the desktop map viewer (GLFW + ImGui)" ON)
 option(APTNAV_BUILD_TESTS  "Build unit tests (fetches Catch2)"         ON)
 
 # Name of the plugin folder inside X-Plane/Resources/plugins
@@ -52,6 +53,7 @@ configure_file(cmake/Version.h.in "${CMAKE_CURRENT_BINARY_DIR}/generated/aptnav/
 # Subprojects
 # ---------------------------------------------------------------------------
 add_subdirectory(libaptdat)
+add_subdirectory(libaptmap)
 
 if(APTNAV_BUILD_PLUGIN)
     include(XPlaneSDK)
@@ -60,6 +62,10 @@ endif()
 
 if(APTNAV_BUILD_TOOLS)
     add_subdirectory(tools)
+endif()
+
+if(APTNAV_BUILD_VIEWER)
+    add_subdirectory(viewer)
 endif()
 
 if(APTNAV_BUILD_TESTS)

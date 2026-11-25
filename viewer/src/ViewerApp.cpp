@@ -1,0 +1,363 @@
+#include "ViewerApp.h"
+
+#include "aptdat/AptDatParser.h"
+#include "aptdat/SceneryPacks.h"
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+
+namespace viewer {
+
+namespace {
+
+std::string lower(std::string_view s)
+{
+    std::string out(s);
+    for (char &c : out) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    return out;
+}
+
+bool startsWith(std::string_view text, std::string_view prefix)
+{
+    return lower(text.substr(0, prefix.size())) == prefix;
+}
+
+const char *frequencyName(aptdat::FrequencyType t)
+{
+    switch (t) {
+    case aptdat::FrequencyType::Atis:      return "ATIS";
+    case aptdat::FrequencyType::Unicom:    return "Unicom";
+    case aptdat::FrequencyType::Delivery:  return "Delivery";
+    case aptdat::FrequencyType::Ground:    return "Ground";
+    case aptdat::FrequencyType::Tower:     return "Tower";
+    case aptdat::FrequencyType::Approach:  return "Approach";
+    case aptdat::FrequencyType::Departure: return "Departure";
+    }
+    return "?";
+}
+
+const char *surfaceName(aptmap::SurfaceClass s)
+{
+    switch (s) {
+    case aptmap::SurfaceClass::Hard:        return "hard";
+    case aptmap::SurfaceClass::Soft:        return "soft";
+    case aptmap::SurfaceClass::Water:       return "water";
+    case aptmap::SurfaceClass::Transparent: return "-";
+    }
+    return "?";
+}
+
+aptmap::Vec2 toVec(ImVec2 v)
+{
+    return {v.x, v.y};
+}
+
+} // namespace
+
+ViewerApp::ViewerApp(ViewerOptions options) : options_(std::move(options))
+{
+    layers_.taxiNetwork = options_.taxiNetwork;
+    camera_.headingUpDeg = options_.headingUpDeg;
+
+    indexer_ = std::jthread([this](std::stop_token stop) {
+        const auto t0 = std::chrono::steady_clock::now();
+        const auto packs = aptdat::readSceneryPacks(options_.xplaneRoot);
+        aptdat::AirportIndex index;
+        const bool ok = index.build(packs, stop) && index.size() > 0;
+        indexMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        if (ok) {
+            index_ = std::move(index);
+        }
+        indexState_.store(ok ? IndexState::Ready : IndexState::Failed, std::memory_order_release);
+    });
+}
+
+ViewerApp::~ViewerApp() = default; // jthread requests stop and joins
+
+bool ViewerApp::settled() const
+{
+    const auto state = indexState_.load(std::memory_order_acquire);
+    return state == IndexState::Failed || (state == IndexState::Ready && initialAirportDone_ && !fitPending_);
+}
+
+void ViewerApp::loadAirport(const aptdat::IndexedAirport &entry)
+{
+    auto apt = aptdat::parseAirport(index_.files()[entry.fileIndex], entry.offset);
+    if (!apt) {
+        error_ = "could not parse " + entry.ident;
+        return;
+    }
+    geometry_ = aptmap::buildMapGeometry(*apt);
+    airport_ = std::move(apt);
+    fitPending_ = true;
+}
+
+void ViewerApp::updateSearch()
+{
+    const std::string q = lower(query_);
+    if (!searchDirty_ && q == lastQuery_) {
+        return;
+    }
+    searchDirty_ = false;
+    lastQuery_ = q;
+    results_.clear();
+    if (q.empty()) {
+        return;
+    }
+    // Ident / ICAO prefix matches first, then name substring matches (3+ chars)
+    std::vector<const aptdat::IndexedAirport *> byName;
+    for (const auto &a : index_.airports()) {
+        if (startsWith(a.ident, q) || (!a.icaoCode.empty() && startsWith(a.icaoCode, q))) {
+            results_.push_back(&a);
+        } else if (q.size() >= 3 && lower(a.name).find(q) != std::string::npos) {
+            byName.push_back(&a);
+        }
+    }
+    std::sort(results_.begin(), results_.end(), [](auto *x, auto *y) {
+        return x->ident.size() != y->ident.size() ? x->ident.size() < y->ident.size() : x->ident < y->ident;
+    });
+    results_.insert(results_.end(), byName.begin(), byName.end());
+    if (results_.size() > 200) {
+        results_.resize(200);
+    }
+}
+
+void ViewerApp::frame()
+{
+    const ImGuiViewport *vp = ImGui::GetMainViewport();
+    const float panelWidth = std::min(ImGui::GetFontSize() * 22.0f, vp->WorkSize.x * 0.45f);
+
+    if (indexState_.load(std::memory_order_acquire) == IndexState::Ready && !initialAirportDone_) {
+        initialAirportDone_ = true;
+        if (!options_.airport.empty()) {
+            if (const auto *e = index_.find(options_.airport)) {
+                loadAirport(*e);
+            } else {
+                error_ = options_.airport + ": not found in the airport index";
+            }
+        }
+    }
+
+    const ImVec2 mapOrigin{vp->WorkPos.x + panelWidth, vp->WorkPos.y};
+    const ImVec2 mapSize{vp->WorkSize.x - panelWidth, vp->WorkSize.y};
+    if (fitPending_ && mapSize.x > 0 && mapSize.y > 0) {
+        camera_.fit(geometry_.bounds, toVec(mapSize));
+        if (options_.metresPerPixel > 0.0) {
+            camera_.metresPerPixel = options_.metresPerPixel;
+            options_.metresPerPixel = 0.0; // only for the first airport
+        }
+        fitPending_ = false;
+    }
+
+    drawMap(mapOrigin, mapSize);
+    drawSidePanel(panelWidth);
+}
+
+void ViewerApp::drawSidePanel(float width)
+{
+    const ImGuiViewport *vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize({width, vp->WorkSize.y});
+    ImGui::Begin("AptNavNG", nullptr,
+                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
+
+    switch (indexState_.load(std::memory_order_acquire)) {
+    case IndexState::Running:
+        ImGui::TextUnformatted("Indexing airports...");
+        ImGui::TextDisabled("%s", options_.xplaneRoot.generic_string().c_str());
+        ImGui::End();
+        return;
+    case IndexState::Failed:
+        ImGui::TextColored({1, 0.4f, 0.4f, 1}, "No airports found.");
+        ImGui::TextWrapped("X-Plane folder: %s", options_.xplaneRoot.generic_string().c_str());
+        ImGui::TextWrapped("Start with --root <X-Plane folder> or set APTNAV_XPLANE_ROOT.");
+        ImGui::End();
+        return;
+    case IndexState::Ready:
+        break;
+    }
+
+    ImGui::TextDisabled("%zu airports, indexed in %lld ms", index_.size(), indexMs_);
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##search", "Search ICAO or name", query_, sizeof query_)) {
+        searchDirty_ = true;
+    }
+    updateSearch();
+    if (!results_.empty()) {
+        if (ImGui::BeginListBox("##results", {-1, ImGui::GetTextLineHeightWithSpacing() * 8})) {
+            for (const auto *a : results_) {
+                const std::string label = a->ident + "  " + a->name;
+                if (ImGui::Selectable(label.c_str(), airport_ && airport_->ident == a->ident)) {
+                    loadAirport(*a);
+                }
+            }
+            ImGui::EndListBox();
+        }
+    }
+
+    if (!error_.empty()) {
+        ImGui::TextColored({1, 0.4f, 0.4f, 1}, "%s", error_.c_str());
+    }
+
+    ImGui::Separator();
+    if (airport_) {
+        drawAirportInfo();
+    } else {
+        ImGui::TextDisabled("Type an ICAO code to open an airport.");
+    }
+
+    if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("Boundary", &layers_.boundary);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Pavements", &layers_.pavements);
+        ImGui::Checkbox("Runways", &layers_.runways);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Lines", &layers_.lines);
+        ImGui::Checkbox("Taxi network", &layers_.taxiNetwork);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Taxiway names", &layers_.taxiwayLabels);
+        ImGui::Checkbox("Parking", &layers_.startups);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Parking names", &layers_.startupLabels);
+    }
+
+    if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen)) {
+        float heading = static_cast<float>(camera_.headingUpDeg);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderFloat("##heading", &heading, 0.0f, 359.0f, "heading up %.0f deg")) {
+            camera_.headingUpDeg = heading;
+        }
+        if (ImGui::Button("Fit (F)")) {
+            fitPending_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("North up (N)")) {
+            camera_.headingUpDeg = 0.0;
+        }
+        ImGui::TextDisabled("%.2f m/px, %d labels (%d hidden), %.0f fps", camera_.metresPerPixel,
+                            drawStats_.labelsDrawn, drawStats_.labelsHidden, ImGui::GetIO().Framerate);
+        ImGui::TextDisabled("Drag: pan  Wheel: zoom  Right-drag: rotate");
+    }
+
+    ImGui::End();
+}
+
+void ViewerApp::drawAirportInfo()
+{
+    const auto &a = *airport_;
+    ImGui::Text("%s  %s", a.ident.c_str(), a.name.c_str());
+    const std::string icao = a.icaoCode();
+    ImGui::TextDisabled("ICAO %s   elevation %.0f ft", icao.empty() ? "-" : icao.c_str(), a.elevationFt);
+    if (a.hasReference) {
+        ImGui::TextDisabled("%.5f %.5f", a.reference.lat, a.reference.lon);
+    }
+
+    if (!geometry_.runways.empty() &&
+        ImGui::BeginTable("runways", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("Runway");
+        ImGui::TableSetupColumn("Length");
+        ImGui::TableSetupColumn("Width");
+        ImGui::TableSetupColumn("Surface");
+        ImGui::TableHeadersRow();
+        for (const auto &r : geometry_.runways) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::Text("%s/%s", r.names[0].c_str(), r.names[1].c_str());
+            ImGui::TableNextColumn();
+            ImGui::Text("%.0f m", r.lengthM);
+            ImGui::TableNextColumn();
+            ImGui::Text("%.0f m", r.widthM);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(surfaceName(r.surface));
+        }
+        ImGui::EndTable();
+    }
+
+    if (!a.frequencies.empty() && ImGui::CollapsingHeader("Frequencies")) {
+        for (const auto &f : a.frequencies) {
+            ImGui::Text("%-9s %3u.%03u  %s", frequencyName(f.type), f.kHz / 1000, f.kHz % 1000, f.name.c_str());
+        }
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    ImGui::TextWrapped("%zu pavements, %zu lines, %zu taxi edges, %zu parking", a.pavements.size(),
+                       geometry_.lines.size(), a.taxiEdges.size(), a.startupLocations.size());
+    ImGui::PopStyleColor();
+}
+
+void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
+{
+    if (size.x <= 0 || size.y <= 0) {
+        return;
+    }
+    ImDrawList &dl = *ImGui::GetBackgroundDrawList();
+    if (!airport_) {
+        dl.AddRectFilled(origin, {origin.x + size.x, origin.y + size.y}, style_.background);
+        return;
+    }
+    handleMapInput(origin, size);
+    drawStats_ = aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_);
+    aptmap::drawScaleBar(dl, camera_, origin, size, style_);
+    if (!hoverText_.empty()) {
+        const ImVec2 ts = ImGui::CalcTextSize(hoverText_.c_str());
+        const float pad = ImGui::GetFontSize() * 0.5f;
+        dl.AddText({origin.x + size.x - ts.x - pad, origin.y + size.y - ts.y - pad}, style_.runwayMarking,
+                   hoverText_.c_str());
+    }
+}
+
+void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
+{
+    ImGuiIO &io = ImGui::GetIO();
+    const aptmap::Vec2 vsize = toVec(size);
+    const aptmap::Vec2 mouse{io.MousePos.x - origin.x, io.MousePos.y - origin.y};
+    const bool inside = mouse.x >= 0 && mouse.y >= 0 && mouse.x < size.x && mouse.y < size.y;
+
+    hoverText_.clear();
+    if (inside && !io.WantCaptureMouse) {
+        if (io.MouseWheel != 0.0f) {
+            camera_.zoomAt(mouse, std::pow(1.25, io.MouseWheel), vsize);
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+            camera_.pan(toVec(io.MouseDelta));
+        }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f)) {
+            camera_.rotate(io.MouseDelta.x * 0.3);
+        }
+        const auto geo = geometry_.projection.toGeo(camera_.toLocal(mouse, vsize));
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%.5f %.5f", geo.lat, geo.lon);
+        hoverText_ = buf;
+    }
+
+    if (!io.WantCaptureKeyboard) {
+        const aptmap::Vec2 centre = vsize * 0.5f;
+        if (ImGui::IsKeyPressed(ImGuiKey_F, false)) {
+            fitPending_ = true;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_N, false)) {
+            camera_.headingUpDeg = 0.0;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) {
+            camera_.zoomAt(centre, 1.25, vsize);
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) {
+            camera_.zoomAt(centre, 0.8, vsize);
+        }
+        const float step = ImGui::GetFontSize() * 3.0f;
+        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) camera_.pan({step, 0});
+        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) camera_.pan({-step, 0});
+        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) camera_.pan({0, step});
+        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) camera_.pan({0, -step});
+    }
+}
+
+} // namespace viewer

@@ -1,0 +1,329 @@
+#include "aptmap/MapRenderer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+#include <string>
+#include <vector>
+
+namespace aptmap {
+
+MapStyle MapStyle::dark()
+{
+    MapStyle s;
+    s.background = IM_COL32(18, 24, 30, 255);
+    s.boundary = IM_COL32(40, 52, 44, 255);
+    s.hard = IM_COL32(78, 84, 92, 255);
+    s.soft = IM_COL32(58, 82, 52, 255);
+    s.water = IM_COL32(38, 70, 110, 255);
+    s.transparentOutline = IM_COL32(90, 96, 104, 120);
+    s.runway = IM_COL32(128, 132, 140, 255);
+    s.runwaySoft = IM_COL32(70, 98, 60, 255);
+    s.runwayWater = IM_COL32(50, 90, 140, 200);
+    s.runwayMarking = IM_COL32(235, 235, 235, 255);
+    s.centreline = IM_COL32(240, 200, 40, 255);
+    s.edge = IM_COL32(200, 170, 40, 200);
+    s.runwayHold = IM_COL32(240, 60, 50, 255);
+    s.otherHold = IM_COL32(245, 140, 40, 255);
+    s.white = IM_COL32(220, 220, 220, 200);
+    s.otherLine = IM_COL32(200, 170, 40, 160);
+    s.taxiEdge = IM_COL32(80, 200, 255, 200);
+    s.taxiEdgeRunway = IM_COL32(255, 255, 255, 120);
+    s.taxiEdgeActive = IM_COL32(255, 80, 80, 220);
+    s.startup = IM_COL32(120, 220, 255, 255);
+    s.aircraft = IM_COL32(255, 255, 255, 255);
+    s.labelBackground = IM_COL32(10, 14, 18, 210);
+    s.labelText = IM_COL32(255, 220, 60, 255);
+    s.runwayLabelText = IM_COL32(255, 255, 255, 255);
+    s.startupLabelText = IM_COL32(150, 225, 255, 255);
+    return s;
+}
+
+namespace {
+
+constexpr float kDeg = std::numbers::pi_v<float> / 180.0f;
+
+// Precomputed local -> screen transform for one frame.
+struct Xform {
+    ImVec2 origin;
+    float  c, s, inv, cx, cy, mx, my;
+
+    Xform(const Camera &cam, ImVec2 o, ImVec2 size)
+        : origin(o),
+          c(static_cast<float>(std::cos(cam.headingUpDeg * kDeg))),
+          s(static_cast<float>(std::sin(cam.headingUpDeg * kDeg))),
+          inv(static_cast<float>(1.0 / cam.metresPerPixel)),
+          cx(o.x + size.x * 0.5f), cy(o.y + size.y * 0.5f), mx(cam.centre.x), my(cam.centre.y)
+    {
+    }
+
+    ImVec2 operator()(Vec2 p) const
+    {
+        const float dx = p.x - mx, dy = p.y - my;
+        return {cx + (dx * c - dy * s) * inv, cy - (dx * s + dy * c) * inv};
+    }
+};
+
+void fillMesh(ImDrawList &dl, const Mesh &mesh, const Xform &x, ImU32 col)
+{
+    if (mesh.indices.empty()) {
+        return;
+    }
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    const auto base = dl._VtxCurrentIdx;
+    dl.PrimReserve(static_cast<int>(mesh.indices.size()), static_cast<int>(mesh.vertices.size()));
+    for (Vec2 v : mesh.vertices) {
+        dl.PrimWriteVtx(x(v), uv, col);
+    }
+    for (auto i : mesh.indices) {
+        dl.PrimWriteIdx(static_cast<ImDrawIdx>(base + i));
+    }
+}
+
+void polyline(ImDrawList &dl, std::vector<ImVec2> &buf, const std::vector<Vec2> &pts, const Xform &x, ImU32 col,
+              float thickness, bool closed = false)
+{
+    buf.clear();
+    for (Vec2 p : pts) {
+        buf.push_back(x(p));
+    }
+    dl.AddPolyline(buf.data(), static_cast<int>(buf.size()), col, closed ? ImDrawFlags_Closed : 0, thickness);
+}
+
+ImU32 lineColour(LineClass c, const MapStyle &st)
+{
+    switch (c) {
+    case LineClass::Centreline: return st.centreline;
+    case LineClass::Edge:       return st.edge;
+    case LineClass::RunwayHold: return st.runwayHold;
+    case LineClass::OtherHold:  return st.otherHold;
+    case LineClass::White:      return st.white;
+    case LineClass::Other:      break;
+    }
+    return st.otherLine;
+}
+
+// Greedy label placement: a label is drawn only if its box overlaps no box
+// drawn before it (earlier calls have priority).
+class LabelPlacer {
+public:
+    LabelPlacer(ImDrawList &dl, ImFont *font, float size, ImVec2 vmin, ImVec2 vmax, const MapStyle &st)
+        : dl_(dl), font_(font), size_(size), vmin_(vmin), vmax_(vmax), st_(st)
+    {
+    }
+
+    bool place(ImVec2 centre, const std::string &text, ImU32 textCol)
+    {
+        if (text.empty()) {
+            return false;
+        }
+        const ImVec2 ts = font_->CalcTextSizeA(size_, FLT_MAX, 0.0f, text.c_str());
+        const float padX = size_ * 0.3f, padY = size_ * 0.1f;
+        const ImVec2 a{centre.x - ts.x * 0.5f - padX, centre.y - ts.y * 0.5f - padY};
+        const ImVec2 b{centre.x + ts.x * 0.5f + padX, centre.y + ts.y * 0.5f + padY};
+        if (b.x < vmin_.x || b.y < vmin_.y || a.x > vmax_.x || a.y > vmax_.y) {
+            return false; // off screen; not counted
+        }
+        for (const auto &r : placed_) {
+            if (a.x < r.Max.x && b.x > r.Min.x && a.y < r.Max.y && b.y > r.Min.y) {
+                ++stats.labelsHidden;
+                return false;
+            }
+        }
+        placed_.emplace_back(a, b);
+        dl_.AddRectFilled(a, b, st_.labelBackground, size_ * 0.2f);
+        dl_.AddText(font_, size_, {a.x + padX, a.y + padY}, textCol, text.c_str());
+        ++stats.labelsDrawn;
+        return true;
+    }
+
+    DrawStats stats;
+
+private:
+    struct Box {
+        ImVec2 Min, Max;
+    };
+
+    ImDrawList       &dl_;
+    ImFont           *font_;
+    float             size_;
+    ImVec2            vmin_, vmax_;
+    const MapStyle   &st_;
+    std::vector<Box>  placed_;
+};
+
+} // namespace
+
+DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec2 origin, ImVec2 size,
+                  const MapLayers &layers, const MapStyle &st, const std::optional<AircraftMarker> &aircraft,
+                  ImFont *font, float fontSize)
+{
+    if (!font) {
+        font = ImGui::GetFont();
+    }
+    if (fontSize <= 0.0f) {
+        fontSize = ImGui::GetFontSize();
+    }
+
+    const ImVec2 vmax{origin.x + size.x, origin.y + size.y};
+    dl.PushClipRect(origin, vmax, true);
+    dl.AddRectFilled(origin, vmax, st.background);
+
+    const Xform x(cam, origin, size);
+    const auto mpp = static_cast<float>(cam.metresPerPixel);
+    // Thickness in pixels for a feature that is `metres` wide, with limits.
+    auto px = [mpp](float metres, float minPx, float maxPx) { return std::clamp(metres / mpp, minPx, maxPx); };
+    std::vector<ImVec2> buf;
+
+    if (layers.boundary) {
+        for (const auto &ring : g.boundaries) {
+            polyline(dl, buf, ring, x, st.boundary, 1.5f);
+        }
+    }
+
+    if (layers.pavements) {
+        for (const auto &a : g.pavements) {
+            if (a.surface == SurfaceClass::Transparent) {
+                for (const auto &o : a.outlines) {
+                    polyline(dl, buf, o, x, st.transparentOutline, 1.0f, true);
+                }
+                continue;
+            }
+            const ImU32 col = a.surface == SurfaceClass::Soft    ? st.soft
+                              : a.surface == SurfaceClass::Water ? st.water
+                                                                 : st.hard;
+            fillMesh(dl, a.mesh, x, col);
+            for (const auto &o : a.outlines) {
+                polyline(dl, buf, o, x, col, 1.0f, true); // anti-aliased edge for the unsmoothed fill
+            }
+        }
+    }
+
+    if (layers.runways) {
+        for (const auto &r : g.runways) {
+            const ImU32 col = r.surface == SurfaceClass::Water  ? st.runwayWater
+                              : r.surface == SurfaceClass::Soft ? st.runwaySoft
+                                                                : st.runway;
+            const ImVec2 c0 = x(r.corners[0]), c1 = x(r.corners[1]), c2 = x(r.corners[2]), c3 = x(r.corners[3]);
+            dl.AddQuadFilled(c0, c1, c2, c3, col);
+            if (r.surface == SurfaceClass::Hard && r.widthM / mpp > 6.0f) {
+                // dashed centreline once the runway is wide enough on screen
+                const Vec2 d = r.ends[1] - r.ends[0];
+                const int dashes = std::max(1, static_cast<int>(r.lengthM / 60.0f));
+                for (int i = 0; i < dashes; i += 1) {
+                    const float t0 = (static_cast<float>(i) + 0.2f) / static_cast<float>(dashes);
+                    const float t1 = (static_cast<float>(i) + 0.7f) / static_cast<float>(dashes);
+                    dl.AddLine(x(r.ends[0] + d * t0), x(r.ends[0] + d * t1), st.runwayMarking, px(0.9f, 1.0f, 3.0f));
+                }
+            }
+        }
+        for (const auto &h : g.helipads) {
+            dl.AddQuadFilled(x(h.corners[0]), x(h.corners[1]), x(h.corners[2]), x(h.corners[3]), st.runway);
+            dl.AddQuad(x(h.corners[0]), x(h.corners[1]), x(h.corners[2]), x(h.corners[3]), st.runwayMarking, 1.0f);
+        }
+    }
+
+    if (layers.lines) {
+        for (const auto &l : g.lines) {
+            const bool hold = l.cls == LineClass::RunwayHold || l.cls == LineClass::OtherHold;
+            polyline(dl, buf, l.points, x, lineColour(l.cls, st), hold ? px(1.5f, 1.5f, 4.0f) : px(0.3f, 1.0f, 2.5f));
+        }
+    }
+
+    if (layers.taxiNetwork) {
+        for (const auto &e : g.taxiEdges) {
+            const ImU32 col = e.isRunway ? st.taxiEdgeRunway : e.inActiveZone ? st.taxiEdgeActive : st.taxiEdge;
+            dl.AddLine(x(e.a), x(e.b), col, 1.5f);
+        }
+    }
+
+    if (layers.startups && mpp < 4.0f) {
+        const float len = px(12.0f, 5.0f, 40.0f);
+        for (const auto &s : g.startups) {
+            // Small arrow pointing in the parking heading
+            const float h = (s.headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
+            const ImVec2 p = x(s.pos);
+            const ImVec2 fwd{std::sin(h), -std::cos(h)};
+            const ImVec2 side{-fwd.y, fwd.x};
+            const ImVec2 tip{p.x + fwd.x * len * 0.6f, p.y + fwd.y * len * 0.6f};
+            const ImVec2 l{p.x - fwd.x * len * 0.4f + side.x * len * 0.3f, p.y - fwd.y * len * 0.4f + side.y * len * 0.3f};
+            const ImVec2 r{p.x - fwd.x * len * 0.4f - side.x * len * 0.3f, p.y - fwd.y * len * 0.4f - side.y * len * 0.3f};
+            dl.AddTriangle(tip, l, r, st.startup, 1.2f);
+        }
+    }
+
+    if (aircraft) {
+        const float len = px(aircraft->lengthM, 14.0f, 400.0f);
+        const float h = (aircraft->headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
+        const ImVec2 p = x(aircraft->pos);
+        const ImVec2 f{std::sin(h), -std::cos(h)}, sd{-f.y, f.x};
+        auto at = [&](float a, float b) { return ImVec2{p.x + f.x * a * len + sd.x * b * len, p.y + f.y * a * len + sd.y * b * len}; };
+        dl.AddTriangleFilled(at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), st.aircraft);
+        dl.AddTriangleFilled(at(0.5f, 0), at(-0.3f, 0), at(-0.5f, -0.35f), st.aircraft);
+    }
+
+    // Labels, highest priority first
+    LabelPlacer labels(dl, font, fontSize, origin, vmax, st);
+    if (layers.runways && layers.runwayLabels) {
+        for (const auto &r : g.runways) {
+            const ImVec2 s0 = x(r.ends[0]), s1 = x(r.ends[1]);
+            float dx = s1.x - s0.x, dy = s1.y - s0.y;
+            const float len = std::sqrt(dx * dx + dy * dy);
+            if (len < 1.0f) {
+                continue;
+            }
+            dx /= len;
+            dy /= len;
+            const float off = fontSize * 1.2f;
+            labels.place({s0.x - dx * off, s0.y - dy * off}, r.names[0], st.runwayLabelText);
+            labels.place({s1.x + dx * off, s1.y + dy * off}, r.names[1], st.runwayLabelText);
+        }
+        for (const auto &h : g.helipads) {
+            labels.place(x(h.centre), h.name, st.runwayLabelText);
+        }
+    }
+    if (layers.taxiwayLabels && mpp < 12.0f) {
+        for (const auto &l : g.taxiwayLabels) {
+            labels.place(x(l.pos), l.text, st.labelText);
+        }
+    }
+    if (layers.startups && layers.startupLabels && mpp < 1.0f) {
+        for (const auto &s : g.startups) {
+            const ImVec2 p = x(s.pos);
+            labels.place({p.x, p.y + fontSize * 1.1f}, s.name, st.startupLabelText);
+        }
+    }
+
+    dl.PopClipRect();
+    return labels.stats;
+}
+
+void drawScaleBar(ImDrawList &dl, const Camera &cam, ImVec2 origin, ImVec2 size, const MapStyle &st)
+{
+    // Largest 1/2/5 x 10^n metres that fits in ~120 px
+    const double target = cam.metresPerPixel * 120.0;
+    double step = std::pow(10.0, std::floor(std::log10(target)));
+    for (double m : {5.0, 2.0, 1.0}) {
+        if (step * m <= target) {
+            step *= m;
+            break;
+        }
+    }
+    const auto w = static_cast<float>(step / cam.metresPerPixel);
+    const float h = ImGui::GetFontSize();
+    const ImVec2 a{origin.x + h, origin.y + size.y - h * 1.2f};
+    const ImVec2 b{a.x + w, a.y};
+    dl.AddLine(a, b, st.runwayMarking, 2.0f);
+    dl.AddLine(a, {a.x, a.y - h * 0.4f}, st.runwayMarking, 2.0f);
+    dl.AddLine(b, {b.x, b.y - h * 0.4f}, st.runwayMarking, 2.0f);
+    char text[32];
+    if (step >= 1000.0) {
+        std::snprintf(text, sizeof text, "%g km", step / 1000.0);
+    } else {
+        std::snprintf(text, sizeof text, "%g m", step);
+    }
+    dl.AddText({b.x + h * 0.4f, a.y - h * 0.8f}, st.runwayMarking, text);
+}
+
+} // namespace aptmap

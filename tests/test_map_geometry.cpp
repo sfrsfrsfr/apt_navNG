@@ -1,0 +1,288 @@
+#include "aptmap/Camera.h"
+#include "aptmap/MapGeometry.h"
+
+#include "aptdat/AptDatParser.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cmath>
+
+using namespace aptmap;
+using Catch::Approx;
+
+namespace {
+
+double meshArea(const Mesh &m)
+{
+    double area = 0;
+    for (std::size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+        const Vec2 a = m.vertices[m.indices[i]], b = m.vertices[m.indices[i + 1]], c = m.vertices[m.indices[i + 2]];
+        area += std::abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) * 0.5;
+    }
+    return area;
+}
+
+// 1 m in degrees at the equator (origin of these tests)
+constexpr double kM = 1.0 / 111195.08;
+
+aptdat::Airport parse(const char *text)
+{
+    auto apt = aptdat::parseAirportText(text);
+    REQUIRE(apt);
+    return *apt;
+}
+
+} // namespace
+
+TEST_CASE("projection: metres around the origin and back", "[map]")
+{
+    const LocalProjection p({48.0, 11.0});
+    const Vec2 north = p.toLocal({48.01, 11.0});
+    CHECK(north.x == Approx(0.0).margin(1e-3));
+    CHECK(north.y == Approx(1111.95).epsilon(1e-4));
+
+    const Vec2 east = p.toLocal({48.0, 11.01});
+    CHECK(east.x == Approx(1111.95 * std::cos(48.0 * 3.14159265358979 / 180)).epsilon(1e-4));
+
+    const auto back = p.toGeo({1234.5f, -678.25f});
+    const Vec2 again = p.toLocal(back);
+    CHECK(again.x == Approx(1234.5).margin(1e-3));
+    CHECK(again.y == Approx(-678.25).margin(1e-3));
+}
+
+TEST_CASE("classification of surfaces and line types", "[map]")
+{
+    CHECK(classifySurface(1) == SurfaceClass::Hard);
+    CHECK(classifySurface(2) == SurfaceClass::Hard);
+    CHECK(classifySurface(25) == SurfaceClass::Hard);
+    CHECK(classifySurface(3) == SurfaceClass::Soft);
+    CHECK(classifySurface(5) == SurfaceClass::Soft);
+    CHECK(classifySurface(13) == SurfaceClass::Water);
+    CHECK(classifySurface(15) == SurfaceClass::Transparent);
+
+    CHECK(classifyLine(1) == LineClass::Centreline);
+    CHECK(classifyLine(51) == LineClass::Centreline);
+    CHECK(classifyLine(3) == LineClass::Edge);
+    CHECK(classifyLine(4) == LineClass::RunwayHold);
+    CHECK(classifyLine(54) == LineClass::RunwayHold);
+    CHECK(classifyLine(6) == LineClass::OtherHold);
+    CHECK(classifyLine(22) == LineClass::White);
+    CHECK(classifyLine(2) == LineClass::Other);
+}
+
+TEST_CASE("geometry: pavement with a hole is triangulated", "[map]")
+{
+    // 100 x 100 m square with a 20 x 20 m hole, origin at the equator
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGEO Geo\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "110 1 0.25 0\n"
+                  "111 0 0\n111 0 %.9f\n111 %.9f %.9f\n113 %.9f 0\n"
+                  "111 %.9f %.9f\n111 %.9f %.9f\n111 %.9f %.9f\n113 %.9f %.9f\n"
+                  "99\n",
+                  100 * kM, 100 * kM, 100 * kM, 100 * kM,
+                  40 * kM, 40 * kM, 60 * kM, 40 * kM, 60 * kM, 60 * kM, 40 * kM, 60 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.pavements.size() == 1);
+    CHECK(g.pavements[0].surface == SurfaceClass::Hard);
+    CHECK(g.pavements[0].outlines.size() == 2);
+    CHECK(g.pavements[0].mesh.vertices.size() == 8);
+    CHECK(meshArea(g.pavements[0].mesh) == Approx(100.0 * 100.0 - 20.0 * 20.0).epsilon(1e-3));
+    CHECK(g.bounds.min.x == Approx(0).margin(1e-3));
+    CHECK(g.bounds.max.y == Approx(100).epsilon(1e-4));
+}
+
+TEST_CASE("geometry: runway rectangle, length and helipad orientation", "[map]")
+{
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGEO Geo\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "100 40 1 0 0.25 0 0 0 09 0 0 0 0 1 0 0 0 27 0 %.9f 0 0 1 0 0 0\n"
+                  "102 H1 0 0 90 20 10\n"
+                  "99\n",
+                  1000 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.runways.size() == 1);
+    const auto &r = g.runways[0];
+    CHECK(r.names[0] == "09");
+    CHECK(r.lengthM == Approx(1000).epsilon(1e-4));
+    CHECK(r.widthM == Approx(40));
+    // East-west runway: corners 20 m north and south of the centreline
+    CHECK(r.corners[0].y == Approx(20).margin(1e-3));
+    CHECK(r.corners[3].y == Approx(-20).margin(1e-3));
+    CHECK(r.corners[1].x == Approx(1000).epsilon(1e-4));
+
+    REQUIRE(g.helipads.size() == 1);
+    // heading 90: length (20 m) along x, width (10 m) along y
+    float maxX = 0, maxY = 0;
+    for (Vec2 c : g.helipads[0].corners) {
+        maxX = std::max(maxX, std::abs(c.x));
+        maxY = std::max(maxY, std::abs(c.y));
+    }
+    CHECK(maxX == Approx(10).margin(1e-3));
+    CHECK(maxY == Approx(5).margin(1e-3));
+}
+
+TEST_CASE("geometry: painted lines split by line type, gaps without type", "[map]")
+{
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGEO Geo\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "120\n"
+                  "111 0 0 1\n"          // centreline 0->1
+                  "111 0 %.9f 1\n"       // centreline 1->2 (merged)
+                  "111 0 %.9f 4\n"       // hold 2->3
+                  "111 0 %.9f\n"         // no line 3->4
+                  "111 0 %.9f 1\n"       // centreline 4->5
+                  "115 0 %.9f\n"
+                  "99\n",
+                  10 * kM, 20 * kM, 30 * kM, 40 * kM, 50 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.lines.size() == 3);
+    CHECK(g.lines[0].cls == LineClass::Centreline);
+    CHECK(g.lines[0].points.size() == 3);
+    CHECK(g.lines[1].cls == LineClass::RunwayHold);
+    CHECK(g.lines[1].points.size() == 2);
+    CHECK(g.lines[2].cls == LineClass::Centreline);
+    CHECK(g.lines[2].points.front().x == Approx(40).epsilon(1e-4));
+}
+
+TEST_CASE("geometry: taxi network and taxiway labels", "[map]")
+{
+    // Taxiway A: three 200 m edges in a row + one short edge; spacing 300 m
+    // -> labels on the longest edges at least 300 m apart.
+    char text[2048];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGEO Geo\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 0 both 0\n"
+                  "1201 0 %.9f both 1\n"
+                  "1201 0 %.9f both 2\n"
+                  "1201 0 %.9f both 3\n"
+                  "1201 0 %.9f both 4\n"
+                  "1202 0 1 twoway taxiway A\n"
+                  "1204 departure 09\n"
+                  "1202 1 2 twoway taxiway A\n"
+                  "1202 2 3 twoway taxiway A\n"
+                  "1202 3 4 twoway taxiway_B B\n"
+                  "1202 0 4 twoway runway 09/27\n"
+                  "1202 0 99 twoway taxiway Z\n"   // unknown node: skipped
+                  "99\n",
+                  200 * kM, 400 * kM, 600 * kM, 650 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.taxiEdges.size() == 5);
+    CHECK(g.taxiEdges[0].inActiveZone);
+    CHECK_FALSE(g.taxiEdges[1].inActiveZone);
+    CHECK(g.taxiEdges[4].isRunway);
+
+    std::vector<std::string> names;
+    for (const auto &l : g.taxiwayLabels) {
+        names.push_back(l.text);
+    }
+    // A: three equal edges centred at y = 100, 300, 500. Ties go by file order:
+    // 100 is placed, 300 is only 200 m away (skipped), 500 is 400 m away (placed).
+    CHECK(std::count(names.begin(), names.end(), "A") == 2);
+    CHECK(std::count(names.begin(), names.end(), "B") == 1);
+    CHECK(std::count(names.begin(), names.end(), "09/27") == 0);   // runway edges not labelled
+    for (std::size_t i = 0; i < g.taxiwayLabels.size(); ++i) {
+        for (std::size_t k = i + 1; k < g.taxiwayLabels.size(); ++k) {
+            if (g.taxiwayLabels[i].text == g.taxiwayLabels[k].text) {
+                CHECK(length(g.taxiwayLabels[i].pos - g.taxiwayLabels[k].pos) >= 300.0f);
+            }
+        }
+    }
+}
+
+TEST_CASE("geometry: empty airport still has bounds", "[map]")
+{
+    const auto g = buildMapGeometry(parse("1 0 0 0 XEMP Empty\n99\n"));
+    CHECK(g.bounds.valid());
+    CHECK(g.pavements.empty());
+}
+
+TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")
+{
+    const Vec2 vp{800, 600};
+    Camera cam;
+    cam.centre = {100, 200};
+    cam.metresPerPixel = 2.0;
+
+    SECTION("north up: east is right, north is up")
+    {
+        const Vec2 s = cam.toScreen({110, 200}, vp);
+        CHECK(s.x == Approx(405));
+        CHECK(s.y == Approx(300));
+        CHECK(cam.toScreen({100, 210}, vp).y == Approx(295));
+    }
+
+    SECTION("heading 90 up: a point east of the centre is above it")
+    {
+        cam.headingUpDeg = 90;
+        const Vec2 s = cam.toScreen({110, 200}, vp);
+        CHECK(s.x == Approx(400).margin(1e-3));
+        CHECK(s.y == Approx(295).margin(1e-3));
+    }
+
+    SECTION("toLocal inverts toScreen")
+    {
+        cam.headingUpDeg = 33;
+        const Vec2 p{-250.5f, 1234.25f};
+        const Vec2 back = cam.toLocal(cam.toScreen(p, vp), vp);
+        CHECK(back.x == Approx(p.x).margin(1e-2));
+        CHECK(back.y == Approx(p.y).margin(1e-2));
+    }
+
+    SECTION("zoomAt keeps the point under the cursor")
+    {
+        cam.headingUpDeg = 45;
+        const Vec2 cursor{123, 456};
+        const Vec2 before = cam.toLocal(cursor, vp);
+        cam.zoomAt(cursor, 2.0, vp);
+        CHECK(cam.metresPerPixel == Approx(1.0));
+        const Vec2 after = cam.toLocal(cursor, vp);
+        CHECK(after.x == Approx(before.x).margin(1e-2));
+        CHECK(after.y == Approx(before.y).margin(1e-2));
+    }
+
+    SECTION("pan moves content with the mouse")
+    {
+        cam.headingUpDeg = 30;
+        const Vec2 p{150, 250};
+        const Vec2 s0 = cam.toScreen(p, vp);
+        cam.pan({10, -20});
+        const Vec2 s1 = cam.toScreen(p, vp);
+        CHECK(s1.x - s0.x == Approx(10).margin(1e-3));
+        CHECK(s1.y - s0.y == Approx(-20).margin(1e-3));
+    }
+
+    SECTION("fit shows the whole bounds")
+    {
+        Bounds b;
+        b.add({0, 0});
+        b.add({4000, 1000});
+        cam.fit(b, vp, 0.0);
+        CHECK(cam.centre.x == Approx(2000));
+        CHECK(cam.metresPerPixel == Approx(5.0));   // 4000 m across 800 px
+        for (Vec2 c : {Vec2{0, 0}, Vec2{4000, 1000}}) {
+            const Vec2 s = cam.toScreen(c, vp);
+            CHECK(s.x >= -0.01f);
+            CHECK(s.x <= 800.01f);
+        }
+    }
+
+    SECTION("rotate wraps into [0, 360)")
+    {
+        cam.rotate(-30);
+        CHECK(cam.headingUpDeg == Approx(330));
+        cam.rotate(400);
+        CHECK(cam.headingUpDeg == Approx(10));
+    }
+}

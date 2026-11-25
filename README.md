@@ -6,11 +6,17 @@ Airport ground map plugin for X-Plane 12: a modern successor to apt-nav.
 
 | Folder       | Contents                                                                  |
 |--------------|---------------------------------------------------------------------------|
-| `libaptdat/` | Pure C++20 library (no X-Plane SDK): scenery packs, airport index, apt.dat parser, geometry |
+| `libaptdat/` | Pure C++20 library (no X-Plane SDK): scenery packs, airport index, apt.dat parser |
+| `libaptmap/` | Map geometry in local metres (triangulated pavements, lines, labels), camera, Dear ImGui map renderer |
 | `plugin/`    | X-Plane plugin (`.xpl`): window, commands, datarefs, settings              |
+| `viewer/`    | `aptnav-viewer` desktop map viewer (GLFW + OpenGL 3 + Dear ImGui)          |
 | `tools/`     | `aptdat-dump` CLI for testing the library without X-Plane                  |
-| `tests/`     | Catch2 unit tests for libaptdat                                            |
-| `cmake/`     | X-Plane SDK lookup, warnings, version header                               |
+| `tests/`     | Catch2 unit tests                                                          |
+| `cmake/`     | X-Plane SDK lookup, third-party deps (pinned), warnings, version header    |
+
+Third-party code, fetched at configure time: Dear ImGui 1.92.5 (MIT), earcut.hpp 2.2.4 (ISC)
+and GLFW 3.4 (zlib; only if no system GLFW ≥ 3.3) pinned by SHA256; Catch2 3.7.1 (BSL, tests)
+pinned by git tag.
 
 ## Build
 
@@ -29,7 +35,7 @@ cmake --preset debug -DXPLANE_SDK_URL=$HOME/Downloads/XPSDK430.zip   # zip
 cmake --preset debug -DXPLANE_SDK_DIR=/path/to/SDK                   # extracted
 ```
 
-Library + tools + tests only (no SDK needed): `cmake --preset lib-only`.
+Libraries + tools + tests only (no SDK, no GUI): `cmake --preset lib-only`.
 
 The plugin is written to `build/<preset>/AptNavNG/lin_x64/AptNavNG.xpl`
 (`win_x64` / `mac_x64` on the other platforms). Install it into X-Plane:
@@ -37,6 +43,26 @@ The plugin is written to `build/<preset>/AptNavNG/lin_x64/AptNavNG.xpl`
 ```bash
 cmake --install build/debug --prefix "$HOME/X-Plane 12/Resources/plugins"
 ```
+
+## aptnav-viewer
+
+Desktop map viewer for developing the map without starting X-Plane.
+
+```bash
+build/debug/viewer/aptnav-viewer --root "$HOME/X-Plane 12" EDDM
+```
+
+Search by ICAO or name in the side panel. Mouse: drag to pan, wheel to zoom, right-drag to rotate.
+Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan.
+
+| Option              | Meaning                                                         |
+|---------------------|-----------------------------------------------------------------|
+| `--root DIR`        | X-Plane folder (default `$APTNAV_XPLANE_ROOT`, else `~/X-Plane 12`) |
+| `--heading DEG`     | True heading shown at the top (0 = north up)                    |
+| `--mpp M`           | Initial zoom in metres per pixel (default: fit airport)         |
+| `--taxi-network`    | Show the taxi routing network                                   |
+| `--size WxH`        | Window size (default 1400x900)                                  |
+| `--screenshot FILE` | Render in a hidden window, save FILE (binary PPM) and exit      |
 
 ## aptdat-dump
 
@@ -52,6 +78,7 @@ build/debug/tools/aptdat-dump "$HOME/X-Plane 12" --all    # parse every airport 
 |------------------------|--------------------|-----------------------------------------------|
 | `APTNAV_BUILD_PLUGIN`  | ON                 | Build the `.xpl`                              |
 | `APTNAV_BUILD_TOOLS`   | ON                 | Build `aptdat-dump`                           |
+| `APTNAV_BUILD_VIEWER`  | ON                 | Build `aptnav-viewer` (needs OpenGL)          |
 | `APTNAV_BUILD_TESTS`   | ON                 | Build unit tests                              |
 | `APTNAV_PLUGIN_NAME`   | AptNavNG           | Plugin folder and binary name                 |
 | `APTNAV_PLUGIN_SIG`    | aptnavng.plugin    | Unique plugin signature                       |

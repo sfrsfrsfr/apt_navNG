@@ -28,11 +28,12 @@
     },
     {
       "name": "lib-only",
-      "displayName": "libaptdat + tools + tests (no SDK needed)",
+      "displayName": "Libraries + tools + tests (no SDK, no GUI)",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "APTNAV_BUILD_PLUGIN": "OFF"
+        "APTNAV_BUILD_PLUGIN": "OFF",
+        "APTNAV_BUILD_VIEWER": "OFF"
       }
     }
   ],

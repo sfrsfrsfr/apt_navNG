@@ -1,0 +1,323 @@
+#include "aptmap/MapGeometry.h"
+
+#include <mapbox/earcut.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <unordered_map>
+
+namespace aptmap {
+
+using aptdat::Path;
+
+SurfaceClass classifySurface(int code)
+{
+    switch (code) {
+    case 3:  // turf / grass
+    case 4:  // dirt
+    case 5:  // gravel
+    case 12: // dry lakebed
+    case 14: // snow / ice
+        return SurfaceClass::Soft;
+    case 13:
+        return SurfaceClass::Water;
+    case 15:
+        return SurfaceClass::Transparent;
+    default:
+        return SurfaceClass::Hard; // 1 asphalt, 2 concrete, 20-38 / 50-57 X-Plane 12 variants
+    }
+}
+
+LineClass classifyLine(int t)
+{
+    switch (t) {
+    case 1:  case 51:            // taxiway centreline
+    case 7:  case 57:            // centreline in ILS critical area
+        return LineClass::Centreline;
+    case 3:  case 53:            // taxiway edge (double solid)
+    case 19:                     // wide yellow
+        return LineClass::Edge;
+    case 4:  case 54:            // runway hold position
+        return LineClass::RunwayHold;
+    case 5:  case 55:            // other hold position
+    case 6:  case 56:            // ILS hold position
+        return LineClass::OtherHold;
+    default:
+        if ((t >= 20 && t <= 27) || (t >= 70 && t <= 79)) {
+            return LineClass::White; // roadway / white markings
+        }
+        return LineClass::Other;
+    }
+}
+
+void Bounds::add(Vec2 p)
+{
+    min.x = std::min(min.x, p.x);
+    min.y = std::min(min.y, p.y);
+    max.x = std::max(max.x, p.x);
+    max.y = std::max(max.y, p.y);
+}
+
+namespace {
+
+constexpr double kDeg = std::numbers::pi / 180.0;
+
+struct Builder {
+    const aptdat::Airport &apt;
+    const GeometryOptions &opt;
+    MapGeometry            g;
+
+    Vec2 local(const aptdat::LatLon &p) const { return g.projection.toLocal(p); }
+
+    std::vector<Vec2> flatten(const Path &path) const
+    {
+        std::vector<Vec2> out;
+        for (const auto &p : aptdat::tessellate(path, opt.curveSegmentM)) {
+            out.push_back(local(p));
+        }
+        return out;
+    }
+
+    // Painted lines along a path, split wherever the line type changes.
+    void addPathLines(const Path &path)
+    {
+        const std::size_t n = path.nodes.size();
+        if (n < 2) {
+            return;
+        }
+        const std::size_t segments = path.closed ? n : n - 1;
+        LineShape cur;
+        bool open = false;
+        auto flush = [&] {
+            if (open && cur.points.size() >= 2) {
+                g.lines.push_back(std::move(cur));
+            }
+            cur = {};
+            open = false;
+        };
+
+        for (std::size_t i = 0; i < segments; ++i) {
+            const auto &a = path.nodes[i];
+            const auto &b = path.nodes[(i + 1) % n];
+            if (a.lineType == 0) {
+                flush();
+                continue;
+            }
+            const LineClass cls = classifyLine(a.lineType);
+            const auto pts = flatten(Path{{a, b}, false});
+            if (open && cur.cls == cls) {
+                cur.points.insert(cur.points.end(), pts.begin() + 1, pts.end());
+            } else {
+                flush();
+                cur.cls = cls;
+                cur.points = pts;
+                open = true;
+            }
+        }
+        flush();
+    }
+
+    void addPavement(const aptdat::Pavement &pav)
+    {
+        AreaShape area;
+        area.surface = classifySurface(pav.surface);
+
+        std::vector<std::vector<std::array<double, 2>>> polygon;
+        for (std::size_t r = 0; r < pav.rings.size(); ++r) {
+            Path ring = pav.rings[r];
+            ring.closed = true; // unterminated rings are still filled
+            auto pts = flatten(ring);
+            if (pts.size() < 3) {
+                if (r == 0) {
+                    return; // no usable outer ring
+                }
+                continue;
+            }
+            auto &poly = polygon.emplace_back();
+            for (Vec2 p : pts) {
+                poly.push_back({p.x, p.y});
+                area.mesh.vertices.push_back(p);
+                g.bounds.add(p);
+            }
+            area.outlines.push_back(std::move(pts));
+        }
+        if (polygon.empty()) {
+            return;
+        }
+        area.mesh.indices = mapbox::earcut<std::uint32_t>(polygon);
+        g.pavements.push_back(std::move(area));
+
+        for (const auto &ring : pav.rings) {
+            addPathLines(ring);
+        }
+    }
+
+    void addRunway(const aptdat::Runway &rwy)
+    {
+        RunwayShape s;
+        s.ends = {local(rwy.ends[0].threshold), local(rwy.ends[1].threshold)};
+        s.names = {rwy.ends[0].name, rwy.ends[1].name};
+        s.widthM = static_cast<float>(rwy.widthM);
+        s.surface = rwy.type == aptdat::RunwayType::Water ? SurfaceClass::Water : classifySurface(rwy.surface);
+
+        const Vec2 d = s.ends[1] - s.ends[0];
+        s.lengthM = length(d);
+        const Vec2 dir = s.lengthM > 0 ? d * (1.0f / s.lengthM) : Vec2{0, 1};
+        const Vec2 p = Vec2{-dir.y, dir.x} * (s.widthM * 0.5f);
+        s.corners = {s.ends[0] + p, s.ends[1] + p, s.ends[1] - p, s.ends[0] - p};
+        for (Vec2 c : s.corners) {
+            g.bounds.add(c);
+        }
+        g.runways.push_back(std::move(s));
+    }
+
+    void addHelipad(const aptdat::Helipad &h)
+    {
+        HelipadShape s;
+        s.centre = local(h.centre);
+        s.name = h.name;
+        const double hd = h.headingDeg * kDeg;
+        const Vec2 along = Vec2{static_cast<float>(std::sin(hd)), static_cast<float>(std::cos(hd))} *
+                           static_cast<float>(h.lengthM * 0.5);
+        const Vec2 across = Vec2{static_cast<float>(std::cos(hd)), static_cast<float>(-std::sin(hd))} *
+                            static_cast<float>(h.widthM * 0.5);
+        s.corners = {s.centre + along - across, s.centre + along + across, s.centre - along + across,
+                     s.centre - along - across};
+        for (Vec2 c : s.corners) {
+            g.bounds.add(c);
+        }
+        g.helipads.push_back(std::move(s));
+    }
+
+    void addTaxiNetwork()
+    {
+        std::unordered_map<int, Vec2> nodes;
+        for (const auto &n : apt.taxiNodes) {
+            nodes.emplace(n.id, local(n.pos));
+        }
+
+        for (const auto &e : apt.taxiEdges) {
+            auto a = nodes.find(e.from), b = nodes.find(e.to);
+            if (a == nodes.end() || b == nodes.end()) {
+                continue;
+            }
+            TaxiEdgeShape s{a->second, b->second, e.isRunway, !e.activeZones.empty(), e.name};
+            g.bounds.add(s.a);
+            g.bounds.add(s.b);
+            g.taxiEdges.push_back(std::move(s));
+        }
+
+        // Label candidates: named taxiway edges, longest first per name; a label
+        // is skipped if the same name already has one close by.
+        std::vector<std::size_t> candidates;
+        for (std::size_t i = 0; i < g.taxiEdges.size(); ++i) {
+            if (!g.taxiEdges[i].isRunway && !g.taxiEdges[i].name.empty()) {
+                candidates.push_back(i);
+            }
+        }
+        auto edgeLen = [this](std::size_t i) { return length(g.taxiEdges[i].b - g.taxiEdges[i].a); };
+        std::sort(candidates.begin(), candidates.end(), [&](std::size_t x, std::size_t y) {
+            const auto &nx = g.taxiEdges[x].name, &ny = g.taxiEdges[y].name;
+            if (nx != ny) {
+                return nx < ny;
+            }
+            const float lx = edgeLen(x), ly = edgeLen(y);
+            return lx != ly ? lx > ly : x < y; // file order breaks ties: deterministic labels
+        });
+
+        const auto spacing = static_cast<float>(opt.taxiLabelSpacingM);
+        std::size_t groupStart = 0;
+        for (std::size_t i = 0; i < candidates.size(); ++i) {
+            const auto &e = g.taxiEdges[candidates[i]];
+            if (i > 0 && e.name != g.taxiEdges[candidates[i - 1]].name) {
+                groupStart = g.taxiwayLabels.size();
+            }
+            const Vec2 pos = (e.a + e.b) * 0.5f;
+            bool near = false;
+            for (std::size_t k = groupStart; k < g.taxiwayLabels.size() && !near; ++k) {
+                near = length(g.taxiwayLabels[k].pos - pos) < spacing;
+            }
+            if (!near) {
+                g.taxiwayLabels.push_back({pos, e.name});
+            }
+        }
+    }
+
+    void build()
+    {
+        for (const auto &b : apt.boundaries) {
+            for (Path ring : b.rings) {
+                ring.closed = true;
+                auto pts = flatten(ring);
+                if (pts.size() >= 3) {
+                    for (Vec2 p : pts) {
+                        g.bounds.add(p);
+                    }
+                    pts.push_back(pts.front());
+                    g.boundaries.push_back(std::move(pts));
+                }
+            }
+        }
+        for (const auto &p : apt.pavements) {
+            addPavement(p);
+        }
+        for (const auto &l : apt.linearFeatures) {
+            for (const auto &path : l.paths) {
+                addPathLines(path);
+            }
+        }
+        for (const auto &r : apt.runways) {
+            addRunway(r);
+        }
+        for (const auto &h : apt.helipads) {
+            addHelipad(h);
+        }
+        addTaxiNetwork();
+        for (const auto &s : apt.startupLocations) {
+            StartupShape shape{local(s.pos), static_cast<float>(s.headingDeg), s.type, s.name};
+            g.bounds.add(shape.pos);
+            g.startups.push_back(std::move(shape));
+        }
+        for (const auto &l : g.lines) {
+            for (Vec2 p : l.points) {
+                g.bounds.add(p);
+            }
+        }
+        if (!g.bounds.valid()) {
+            g.bounds.add({-500, -500});
+            g.bounds.add({500, 500});
+        }
+    }
+};
+
+aptdat::LatLon chooseOrigin(const aptdat::Airport &apt)
+{
+    if (apt.hasReference) {
+        return apt.reference;
+    }
+    if (!apt.taxiNodes.empty()) {
+        return apt.taxiNodes.front().pos;
+    }
+    if (!apt.startupLocations.empty()) {
+        return apt.startupLocations.front().pos;
+    }
+    for (const auto &p : apt.pavements) {
+        if (!p.rings.empty() && !p.rings.front().nodes.empty()) {
+            return p.rings.front().nodes.front().pos;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
+MapGeometry buildMapGeometry(const aptdat::Airport &airport, const GeometryOptions &options)
+{
+    Builder b{airport, options, {}};
+    b.g.projection = LocalProjection(chooseOrigin(airport));
+    b.build();
+    return std::move(b.g);
+}
+
+} // namespace aptmap

@@ -1,0 +1,78 @@
+#pragma once
+
+// Desktop viewer UI: airport search, info panel, layer switches and the map.
+// Pure Dear ImGui; window and GL setup live in main.cpp.
+
+#include "aptdat/AirportIndex.h"
+#include "aptdat/Airport.h"
+#include "aptmap/Camera.h"
+#include "aptmap/MapGeometry.h"
+#include "aptmap/MapRenderer.h"
+
+#include <atomic>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace viewer {
+
+struct ViewerOptions {
+    std::filesystem::path xplaneRoot;
+    std::string           airport;            // ident to open once indexed
+    double                headingUpDeg = 0.0;
+    double                metresPerPixel = 0.0; // 0 = fit airport
+    bool                  taxiNetwork = false;
+};
+
+class ViewerApp {
+public:
+    explicit ViewerApp(ViewerOptions options);
+    ~ViewerApp();
+    ViewerApp(const ViewerApp &) = delete;
+    ViewerApp &operator=(const ViewerApp &) = delete;
+
+    // Builds the UI for one frame (between ImGui::NewFrame() and ImGui::Render()).
+    void frame();
+
+    // Index finished and the requested airport (if any) is shown.
+    bool settled() const;
+    // Message for the console when something went wrong (no X-Plane, unknown ICAO).
+    const std::string &error() const { return error_; }
+
+private:
+    enum class IndexState { Running, Ready, Failed };
+
+    void loadAirport(const aptdat::IndexedAirport &entry);
+    void updateSearch();
+    void drawSidePanel(float width);
+    void drawAirportInfo();
+    void drawMap(ImVec2 origin, ImVec2 size);
+    void handleMapInput(ImVec2 origin, ImVec2 size);
+
+    ViewerOptions options_;
+
+    std::atomic<IndexState> indexState_{IndexState::Running};
+    aptdat::AirportIndex    index_;      // written by the worker before indexState_ = Ready
+    std::jthread            indexer_;
+    long long               indexMs_ = 0;
+
+    char                                       query_[64] = {};
+    std::string                                lastQuery_;
+    bool                                       searchDirty_ = true;
+    std::vector<const aptdat::IndexedAirport *> results_;
+
+    std::optional<aptdat::Airport> airport_;
+    aptmap::MapGeometry            geometry_;
+    aptmap::Camera                 camera_;
+    aptmap::MapLayers              layers_;
+    aptmap::MapStyle               style_ = aptmap::MapStyle::dark();
+    aptmap::DrawStats              drawStats_;
+    bool                           fitPending_ = false;
+    bool                           initialAirportDone_ = false;
+    std::string                    error_;
+    std::string                    hoverText_;
+};
+
+} // namespace viewer
