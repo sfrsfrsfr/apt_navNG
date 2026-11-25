@@ -214,14 +214,40 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     auto px = [mpp](float metres, float minPx, float maxPx) { return std::clamp(metres / mpp, minPx, maxPx); };
     std::vector<ImVec2> buf;
 
+    // Visible area in local metres (bounding box of the possibly rotated
+    // viewport), with a margin for line widths, symbols and labels. Shapes
+    // outside it are skipped entirely.
+    Bounds view;
+    {
+        const Vec2 vs{size.x, size.y};
+        for (Vec2 corner : {Vec2{0, 0}, Vec2{size.x, 0}, Vec2{0, size.y}, Vec2{size.x, size.y}}) {
+            view.add(cam.toLocal(corner, vs));
+        }
+        const float margin = 60.0f * mpp;
+        view.min = view.min - Vec2{margin, margin};
+        view.max = view.max + Vec2{margin, margin};
+    }
+    auto cornersVisible = [&view](const std::array<Vec2, 4> &c) {
+        Bounds b;
+        for (Vec2 p : c) {
+            b.add(p);
+        }
+        return view.intersects(b);
+    };
+
     if (layers.boundary) {
         for (const auto &ring : g.boundaries) {
-            polyline(dl, buf, ring, x, st.boundary, 1.5f);
+            if (view.intersects(ring.bounds)) {
+                polyline(dl, buf, ring.points, x, st.boundary, 1.5f);
+            }
         }
     }
 
     if (layers.pavements) {
         for (const auto &a : g.pavements) {
+            if (!view.intersects(a.bounds)) {
+                continue;
+            }
             if (a.surface == SurfaceClass::Transparent) {
                 for (const auto &o : a.outlines) {
                     polyline(dl, buf, o, x, st.transparentOutline, 1.0f, true);
@@ -240,6 +266,9 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
 
     if (layers.runways) {
         for (const auto &r : g.runways) {
+            if (!cornersVisible(r.corners)) {
+                continue;
+            }
             const ImU32 col = r.surface == SurfaceClass::Water  ? st.runwayWater
                               : r.surface == SurfaceClass::Soft ? st.runwaySoft
                                                                 : st.runway;
@@ -257,6 +286,9 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             }
         }
         for (const auto &h : g.helipads) {
+            if (!cornersVisible(h.corners)) {
+                continue;
+            }
             dl.AddQuadFilled(x(h.corners[0]), x(h.corners[1]), x(h.corners[2]), x(h.corners[3]), st.runway);
             dl.AddQuad(x(h.corners[0]), x(h.corners[1]), x(h.corners[2]), x(h.corners[3]), st.runwayMarking, 1.0f);
         }
@@ -264,6 +296,9 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
 
     if (layers.lines) {
         for (const auto &l : g.lines) {
+            if (!view.intersects(l.bounds)) {
+                continue;
+            }
             const bool hold = l.cls == LineClass::RunwayHold || l.cls == LineClass::OtherHold;
             polyline(dl, buf, l.points, x, lineColour(l.cls, st), hold ? px(1.5f, 1.5f, 4.0f) : px(0.3f, 1.0f, 2.5f));
         }
@@ -271,6 +306,12 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
 
     if (layers.taxiNetwork) {
         for (const auto &e : g.taxiEdges) {
+            Bounds b;
+            b.add(e.a);
+            b.add(e.b);
+            if (!view.intersects(b)) {
+                continue;
+            }
             const ImU32 col = e.isRunway ? st.taxiEdgeRunway : e.inActiveZone ? st.taxiEdgeActive : st.taxiEdge;
             dl.AddLine(x(e.a), x(e.b), col, 1.5f);
         }
@@ -279,6 +320,9 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     if (layers.startups && mpp < 4.0f) {
         const float len = px(12.0f, 5.0f, 40.0f);
         for (const auto &s : g.startups) {
+            if (!view.contains(s.pos)) {
+                continue;
+            }
             // Small arrow pointing in the parking heading
             const float h = (s.headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
             const ImVec2 p = x(s.pos);
@@ -327,11 +371,16 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     // Overlap avoidance keeps this readable, so names stay on even for small windows
     if (layers.taxiwayLabels && mpp < 20.0f) {
         for (const auto &l : g.taxiwayLabels) {
-            labels.place(x(l.pos), l.text, st.labelText);
+            if (view.contains(l.pos)) {
+                labels.place(x(l.pos), l.text, st.labelText);
+            }
         }
     }
     if (layers.startups && layers.startupLabels && mpp < 1.0f) {
         for (const auto &s : g.startups) {
+            if (!view.contains(s.pos)) {
+                continue;
+            }
             const ImVec2 p = x(s.pos);
             labels.place({p.x, p.y + fontSize * 1.1f}, s.name, st.startupLabelText);
         }

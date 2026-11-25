@@ -266,8 +266,8 @@ TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")
     SECTION("fit shows the whole bounds")
     {
         Bounds b;
-        b.add({0, 0});
-        b.add({4000, 1000});
+        b.add(Vec2{0, 0});
+        b.add(Vec2{4000, 1000});
         cam.fit(b, vp, 0.0);
         CHECK(cam.centre.x == Approx(2000));
         CHECK(cam.metresPerPixel == Approx(5.0));   // 4000 m across 800 px
@@ -285,4 +285,72 @@ TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")
         cam.rotate(400);
         CHECK(cam.headingUpDeg == Approx(10));
     }
+}
+
+TEST_CASE("bounds: add, intersects, contains", "[map]")
+{
+    Bounds a;
+    CHECK_FALSE(a.valid());
+    a.add(Vec2{0, 0});
+    a.add(Vec2{10, 5});
+    CHECK(a.valid());
+    CHECK(a.contains(Vec2{10, 5}));
+    CHECK_FALSE(a.contains(Vec2{10.1f, 5}));
+
+    Bounds b;
+    b.add(Vec2{10, 5});       // touching corner
+    b.add(Vec2{20, 20});
+    CHECK(a.intersects(b));
+    CHECK(b.intersects(a));
+    Bounds c;
+    c.add(Vec2{11, 0});
+    c.add(Vec2{12, 1});
+    CHECK_FALSE(a.intersects(c));
+
+    Bounds u;
+    u.add(a);
+    u.add(Bounds{});          // invalid bounds are ignored
+    u.add(c);
+    CHECK(u.min == Vec2{0, 0});
+    CHECK(u.max == Vec2{12, 5});
+}
+
+TEST_CASE("geometry: shape bounds", "[map]")
+{
+    // Pavement with a curved edge (bezier on the north side), a painted line and a boundary
+    char text[2048];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGEO Geo\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "110 1 0.25 0\n"
+                  "111 0 0\n"
+                  "111 0 %.9f\n"
+                  "112 %.9f %.9f %.9f %.9f\n"
+                  "113 %.9f 0\n"
+                  "120\n111 0 0 1\n115 0 %.9f\n"
+                  "130\n111 %.9f %.9f\n111 %.9f %.9f\n113 %.9f %.9f\n"
+                  "99\n",
+                  200 * kM, 200 * kM, 200 * kM, 300 * kM, 100 * kM, 200 * kM,
+                  50 * kM,
+                  -10 * kM, -10 * kM, -10 * kM, 210 * kM, 310 * kM, 100 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.pavements.size() == 1);
+    const auto &p = g.pavements[0];
+    Bounds meshBounds;
+    for (Vec2 v : p.mesh.vertices) {
+        meshBounds.add(v);
+    }
+    CHECK(p.bounds.min == meshBounds.min);
+    CHECK(p.bounds.max == meshBounds.max);
+    CHECK(g.bounds.contains(p.bounds.min));
+    CHECK(g.bounds.contains(p.bounds.max));
+
+    REQUIRE(g.lines.size() == 1);
+    CHECK(g.lines[0].bounds.min.x == Approx(0).margin(1e-3));
+    CHECK(g.lines[0].bounds.max.x == Approx(50).epsilon(1e-3));
+
+    REQUIRE(g.boundaries.size() == 1);
+    CHECK(g.boundaries[0].points.front() == g.boundaries[0].points.back());  // closed
+    CHECK(g.boundaries[0].bounds.max.y == Approx(310).epsilon(1e-3));
 }

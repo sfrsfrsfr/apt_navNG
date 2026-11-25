@@ -29,6 +29,12 @@ struct Bounds {
 
     bool valid() const { return min.x <= max.x && min.y <= max.y; }
     void add(Vec2 p);
+    void add(const Bounds &b);
+    bool intersects(const Bounds &o) const
+    {
+        return min.x <= o.max.x && o.min.x <= max.x && min.y <= o.max.y && o.min.y <= max.y;
+    }
+    bool contains(Vec2 p) const { return p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y; }
 };
 
 struct Mesh {
@@ -39,12 +45,19 @@ struct Mesh {
 struct AreaShape {
     SurfaceClass                   surface = SurfaceClass::Hard;
     Mesh                           mesh;
-    std::vector<std::vector<Vec2>> outlines;  // flattened rings (outer first)
+    std::vector<std::vector<Vec2>> outlines;    // flattened rings (outer first)
+    Bounds                         bounds;
 };
 
 struct LineShape {
     LineClass         cls = LineClass::Other;
     std::vector<Vec2> points;                 // polyline; closed rings repeat the first point
+    Bounds            bounds;
+};
+
+struct Polyline {
+    std::vector<Vec2> points;
+    Bounds            bounds;
 };
 
 struct RunwayShape {
@@ -83,7 +96,7 @@ struct Label {
 
 struct MapGeometry {
     LocalProjection                projection;
-    std::vector<std::vector<Vec2>> boundaries;     // airport boundary rings
+    std::vector<Polyline>          boundaries;     // airport boundary rings (closed: first point repeated)
     std::vector<AreaShape>         pavements;
     std::vector<RunwayShape>       runways;
     std::vector<HelipadShape>      helipads;

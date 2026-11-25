@@ -59,7 +59,24 @@ void Bounds::add(Vec2 p)
     max.y = std::max(max.y, p.y);
 }
 
+void Bounds::add(const Bounds &b)
+{
+    if (b.valid()) {
+        add(b.min);
+        add(b.max);
+    }
+}
+
 namespace {
+
+Bounds boundsOf(const std::vector<Vec2> &pts)
+{
+    Bounds b;
+    for (Vec2 p : pts) {
+        b.add(p);
+    }
+    return b;
+}
 
 constexpr double kDeg = std::numbers::pi / 180.0;
 
@@ -70,13 +87,44 @@ struct Builder {
 
     Vec2 local(const aptdat::LatLon &p) const { return g.projection.toLocal(p); }
 
-    std::vector<Vec2> flatten(const Path &path) const
+    std::vector<Vec2> flatten(const Path &path, double segmentM = 0.0) const
     {
         std::vector<Vec2> out;
-        for (const auto &p : aptdat::tessellate(path, opt.curveSegmentM)) {
+        for (const auto &p : aptdat::tessellate(path, segmentM > 0.0 ? segmentM : opt.curveSegmentM)) {
             out.push_back(local(p));
         }
         return out;
+    }
+
+    // Triangulates rings (outer first, then holes) flattened at segmentM.
+    // Returns an empty mesh if the outer ring is unusable.
+    Mesh triangulate(const std::vector<Path> &rings, double segmentM, std::vector<std::vector<Vec2>> *outlines)
+    {
+        Mesh mesh;
+        std::vector<std::vector<std::array<double, 2>>> polygon;
+        for (std::size_t r = 0; r < rings.size(); ++r) {
+            Path ring = rings[r];
+            ring.closed = true; // unterminated rings are still filled
+            auto pts = flatten(ring, segmentM);
+            if (pts.size() < 3) {
+                if (r == 0) {
+                    return {}; // no usable outer ring
+                }
+                continue;
+            }
+            auto &poly = polygon.emplace_back();
+            for (Vec2 p : pts) {
+                poly.push_back({p.x, p.y});
+                mesh.vertices.push_back(p);
+            }
+            if (outlines) {
+                outlines->push_back(std::move(pts));
+            }
+        }
+        if (!polygon.empty()) {
+            mesh.indices = mapbox::earcut<std::uint32_t>(polygon);
+        }
+        return mesh;
     }
 
     // Painted lines along a path, split wherever the line type changes.
@@ -91,6 +139,7 @@ struct Builder {
         bool open = false;
         auto flush = [&] {
             if (open && cur.points.size() >= 2) {
+                cur.bounds = boundsOf(cur.points);
                 g.lines.push_back(std::move(cur));
             }
             cur = {};
@@ -122,30 +171,12 @@ struct Builder {
     {
         AreaShape area;
         area.surface = classifySurface(pav.surface);
-
-        std::vector<std::vector<std::array<double, 2>>> polygon;
-        for (std::size_t r = 0; r < pav.rings.size(); ++r) {
-            Path ring = pav.rings[r];
-            ring.closed = true; // unterminated rings are still filled
-            auto pts = flatten(ring);
-            if (pts.size() < 3) {
-                if (r == 0) {
-                    return; // no usable outer ring
-                }
-                continue;
-            }
-            auto &poly = polygon.emplace_back();
-            for (Vec2 p : pts) {
-                poly.push_back({p.x, p.y});
-                area.mesh.vertices.push_back(p);
-                g.bounds.add(p);
-            }
-            area.outlines.push_back(std::move(pts));
-        }
-        if (polygon.empty()) {
+        area.mesh = triangulate(pav.rings, opt.curveSegmentM, &area.outlines);
+        if (area.mesh.vertices.empty()) {
             return;
         }
-        area.mesh.indices = mapbox::earcut<std::uint32_t>(polygon);
+        area.bounds = boundsOf(area.mesh.vertices);
+        g.bounds.add(area.bounds);
         g.pavements.push_back(std::move(area));
 
         for (const auto &ring : pav.rings) {
@@ -251,11 +282,11 @@ struct Builder {
                 ring.closed = true;
                 auto pts = flatten(ring);
                 if (pts.size() >= 3) {
-                    for (Vec2 p : pts) {
-                        g.bounds.add(p);
-                    }
                     pts.push_back(pts.front());
-                    g.boundaries.push_back(std::move(pts));
+                    Polyline line{std::move(pts), {}};
+                    line.bounds = boundsOf(line.points);
+                    g.bounds.add(line.bounds);
+                    g.boundaries.push_back(std::move(line));
                 }
             }
         }
@@ -280,13 +311,11 @@ struct Builder {
             g.startups.push_back(std::move(shape));
         }
         for (const auto &l : g.lines) {
-            for (Vec2 p : l.points) {
-                g.bounds.add(p);
-            }
+            g.bounds.add(l.bounds);
         }
         if (!g.bounds.valid()) {
-            g.bounds.add({-500, -500});
-            g.bounds.add({500, 500});
+            g.bounds.add(Vec2{-500, -500});
+            g.bounds.add(Vec2{500, 500});
         }
     }
 };
