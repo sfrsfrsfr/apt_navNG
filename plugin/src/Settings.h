@@ -22,7 +22,8 @@ struct Settings {
     int moveStep = 100;    // per move command
     int snapMargin = 20;   // distance to the screen edge for snap commands
 
-    // Appearance (0..1)
+    // Appearance (0..1, 1 = solid). The settings window shows these as
+    // transparency (100 % - opacity).
     float backgroundOpacity = 1.0f;
     float surfaceOpacity = 1.0f;  // ground surfaces and label backgrounds
 

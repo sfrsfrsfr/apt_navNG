@@ -67,18 +67,20 @@ void SettingsWindow::buildUi()
     }
     ImGui::NewLine();
 
-    ImGui::SeparatorText("Appearance");
-    float bg = s.backgroundOpacity * 100.0f, surf = s.surfaceOpacity * 100.0f;
-    label("Background opacity");
+    ImGui::SeparatorText("Transparency");
+    // Shown as transparency (0 % = solid); stored as opacity
+    float bg = (1.0f - s.backgroundOpacity) * 100.0f, surf = (1.0f - s.surfaceOpacity) * 100.0f;
+    label("Background");
     if (ImGui::SliderFloat("##bg", &bg, 0.0f, 100.0f, "%.0f %%")) {
-        s.backgroundOpacity = bg / 100.0f;
+        s.backgroundOpacity = 1.0f - bg / 100.0f;
         changed = true;
     }
     label("Surfaces & labels");
     if (ImGui::SliderFloat("##surf", &surf, 0.0f, 100.0f, "%.0f %%")) {
-        s.surfaceOpacity = surf / 100.0f;
+        s.surfaceOpacity = 1.0f - surf / 100.0f;
         changed = true;
     }
+    ImGui::TextDisabled("0 %% = solid, 100 %% = invisible");
 
     ImGui::SeparatorText("View");
     int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;
@@ -92,7 +94,8 @@ void SettingsWindow::buildUi()
     s.viewMode = mode == 1 ? ViewMode::FollowAircraft : ViewMode::FitAirport;
     ImGui::BeginDisabled(s.viewMode != ViewMode::FollowAircraft);
     label("Follow zoom");
-    changed |= ImGui::SliderFloat("##zoom", &s.followMetresPerPixel, 0.05f, 20.0f, "%.2f m/px",
+    // Reversed range: dragging right zooms in (fewer metres per pixel)
+    changed |= ImGui::SliderFloat("##zoom", &s.followMetresPerPixel, 20.0f, 0.05f, "%.2f m/px",
                                   ImGuiSliderFlags_Logarithmic);
     ImGui::EndDisabled();
     changed |= ImGui::Checkbox("Aircraft heading up (otherwise north up)", &s.headingUp);

@@ -19,7 +19,8 @@ struct MapStyle {
     ImU32 runway, runwaySoft, runwayWater, runwayMarking;
     ImU32 centreline, edge, runwayHold, otherHold, white, otherLine;
     ImU32 taxiEdge, taxiEdgeRunway, taxiEdgeActive;
-    ImU32 startup, aircraft;
+    ImU32 startup;
+    ImU32 aircraft, aircraftShade, aircraftOutline;  // user aircraft: lit half, shaded half, edge
     ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
 
     static MapStyle dark();     // desktop viewer

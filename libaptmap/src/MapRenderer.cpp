@@ -32,7 +32,9 @@ MapStyle MapStyle::dark()
     s.taxiEdgeRunway = IM_COL32(255, 255, 255, 120);
     s.taxiEdgeActive = IM_COL32(255, 80, 80, 220);
     s.startup = IM_COL32(120, 220, 255, 255);
-    s.aircraft = IM_COL32(255, 255, 255, 255);
+    s.aircraft = IM_COL32(255, 72, 60, 255);        // red, lit half
+    s.aircraftShade = IM_COL32(168, 18, 18, 255);   // red, shaded half
+    s.aircraftOutline = IM_COL32(70, 0, 0, 255);
     s.labelBackground = IM_COL32(10, 14, 18, 210);
     s.labelText = IM_COL32(255, 220, 60, 255);
     s.runwayLabelText = IM_COL32(255, 255, 255, 255);
@@ -295,8 +297,11 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
         const ImVec2 p = x(aircraft->pos);
         const ImVec2 f{std::sin(h), -std::cos(h)}, sd{-f.y, f.x};
         auto at = [&](float a, float b) { return ImVec2{p.x + f.x * a * len + sd.x * b * len, p.y + f.y * a * len + sd.y * b * len}; };
-        dl.AddTriangleFilled(at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), st.aircraft);
+        // Two halves split along the centreline: lit left half, shaded right half ("3D" ridge)
         dl.AddTriangleFilled(at(0.5f, 0), at(-0.3f, 0), at(-0.5f, -0.35f), st.aircraft);
+        dl.AddTriangleFilled(at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), st.aircraftShade);
+        const ImVec2 outline[] = {at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), at(-0.5f, -0.35f)};
+        dl.AddPolyline(outline, 4, st.aircraftOutline, ImDrawFlags_Closed, 1.0f);
     }
 
     // Labels, highest priority first

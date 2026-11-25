@@ -57,7 +57,8 @@ the settings window.
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
   shown), *Settings...*
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): window size,
-  move step, snap margin, background opacity, surface & label opacity, whole
+  move step, snap margin, background transparency, surface & label transparency
+  (0 % = solid; stored as `*_opacity` in the file), whole
   airport or follow aircraft (with zoom), heading up, map layers.
 
 Commands (assign keys in X-Plane's keyboard settings):
