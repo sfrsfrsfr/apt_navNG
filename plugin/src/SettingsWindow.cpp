@@ -80,7 +80,6 @@ void SettingsWindow::buildUi()
         s.surfaceOpacity = 1.0f - surf / 100.0f;
         changed = true;
     }
-    ImGui::TextDisabled("0 %% = solid, 100 %% = invisible");
 
     ImGui::SeparatorText("View");
     int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;
