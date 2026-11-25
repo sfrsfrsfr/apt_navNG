@@ -1,15 +1,17 @@
 #include "aptdat/SceneryPacks.h"
 
+#include "TestUtil.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <sstream>
 #include <string>
 
 namespace fs = std::filesystem;
 using aptdat::SceneryPack;
+using aptnav::test::TempRoot;
 
 namespace {
 
@@ -26,22 +28,6 @@ fs::path pack(const char *rel)
 {
     return (kRoot / rel).lexically_normal();
 }
-
-// Temporary X-Plane root, removed at scope exit
-struct TempRoot {
-    fs::path path;
-    TempRoot()
-    {
-        std::random_device rd;
-        path = fs::temp_directory_path() / ("aptnav_test_" + std::to_string(rd()));
-        fs::create_directories(path / "Custom Scenery");
-    }
-    ~TempRoot()
-    {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-};
 
 } // namespace
 

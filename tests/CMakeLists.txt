@@ -13,9 +13,13 @@ endif()
 include(Catch)
 
 add_executable(aptdat_tests
+    test_airport_index.cpp
     test_aptdat_parser.cpp
     test_scenery_packs.cpp
+    test_text_utils.cpp
 )
+# libaptdat/src: white-box tests of internal helpers (LineReader.h, Fields.h)
+target_include_directories(aptdat_tests PRIVATE "${PROJECT_SOURCE_DIR}/libaptdat/src")
 target_link_libraries(aptdat_tests PRIVATE AptNav::aptdat Catch2::Catch2WithMain AptNav::warnings)
 target_compile_definitions(aptdat_tests PRIVATE
     APTNAV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")
