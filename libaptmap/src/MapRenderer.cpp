@@ -51,7 +51,7 @@ MapStyle MapStyle::overlay()
     s.soft = IM_COL32(60, 88, 52, 255);
     s.water = IM_COL32(40, 76, 124, 255);
     s.transparentOutline = IM_COL32(70, 74, 80, 255);
-    s.runway = IM_COL32(128, 132, 140, 255);        // runways: light grey, stand out on black
+    s.runway = IM_COL32(40, 42, 47, 255);           // runways: dark grey (darker than pavements)
     s.runwaySoft = IM_COL32(70, 98, 60, 255);
     s.runwayWater = IM_COL32(50, 90, 140, 255);
     s.labelBackground = IM_COL32(24, 26, 30, 255);  // opaque label boxes
