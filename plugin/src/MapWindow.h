@@ -9,6 +9,7 @@
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapRenderer.h"
 
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -28,7 +29,10 @@ public:
     void setAirport(const aptmap::MapGeometry *geometry, std::string title);
     // Message shown instead of / on top of the map (e.g. while indexing); empty = none.
     void setMessage(std::string message) { message_ = std::move(message); }
-    void setAircraft(const std::optional<AircraftState> &aircraft) { aircraft_ = aircraft; }
+    // Called every frame before drawing, so the aircraft symbol (and the map in
+    // follow / heading-up mode) moves at the sim's frame rate.
+    using AircraftSource = std::function<std::optional<AircraftState>()>;
+    void setAircraftSource(AircraftSource source) { aircraftSource_ = std::move(source); }
 
 private:
     void buildUi() override;
@@ -37,7 +41,8 @@ private:
     const aptmap::MapGeometry   *geometry_ = nullptr;
     std::string                  title_;
     std::string                  message_;
-    std::optional<AircraftState> aircraft_;
+    AircraftSource               aircraftSource_;
+    std::optional<AircraftState> aircraft_;     // read at the start of each frame
     aptmap::Camera               camera_;
 };
 

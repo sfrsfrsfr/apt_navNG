@@ -71,6 +71,7 @@ Plugin::Plugin()
     mapParams.font = font;
     mapParams.fontSize = 14.0f;
     map_ = std::make_unique<MapWindow>(mapParams, settings_);
+    map_->setAircraftSource([this] { return readAircraft(); });
     applyWindowGeometry();
 
     const ScreenBounds sb = screenBounds();
@@ -249,8 +250,8 @@ float Plugin::flightLoop()
             });
     }
 
+    // Airport detection only; the map window reads the position itself every frame
     const auto aircraft = readAircraft();
-    map_->setAircraft(aircraft);
     if (aircraft) {
         updateAirport(*aircraft);
     }

@@ -312,14 +312,30 @@ void drawFrame(GLFWwindow *win)
     }
 }
 
-bool screenshot(GLFWwindow *win, const std::string &file)
+// Back buffer as RGB rows, bottom row first
+std::vector<unsigned char> readPixels(GLFWwindow *win, int &w, int &h)
 {
-    int w, h;
     glfwGetFramebufferSize(win, &w, &h);
     std::vector<unsigned char> px(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 3);
     glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadBuffer(GL_BACK);
     glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data());
+    return px;
+}
+
+std::size_t differingPixels(const std::vector<unsigned char> &a, const std::vector<unsigned char> &b)
+{
+    std::size_t n = 0;
+    for (std::size_t i = 0; i + 2 < a.size() && i + 2 < b.size(); i += 3) {
+        n += (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2]) ? 1 : 0;
+    }
+    return n;
+}
+
+bool screenshot(GLFWwindow *win, const std::string &file)
+{
+    int w, h;
+    const auto px = readPixels(win, w, h);
     std::ofstream out(file, std::ios::binary);
     out << "P6\n" << w << " " << h << "\n255\n";
     for (int y = h - 1; y >= 0; --y) {
@@ -417,6 +433,25 @@ int main(int argc, char **argv)
     drawFrame(win);
     drawFrame(win); // second frame: font texture uploaded on the first
     screenshot(win, g_work + "/1_map.ppm");
+
+    // The aircraft must move on the map every frame, without waiting for the
+    // once-per-second flight loop (no runLoops() between the two frames).
+    {
+        int w, h;
+        const auto before = readPixels(win, w, h);
+        auto &lat = ref("sim/flightmodel/position/latitude").value;
+        auto &hdg = ref("sim/flightmodel/position/true_psi").value;
+        const double lat0 = lat, hdg0 = hdg;
+        lat += 0.002; // ~220 m north, still inside the airport
+        hdg += 90.0;
+        drawFrame(win);
+        const auto after = readPixels(win, w, h);
+        const std::size_t changed = differingPixels(before, after);
+        expect(changed > 50, "aircraft moves on the map every frame (" + std::to_string(changed) + " pixels changed)");
+        lat = lat0;
+        hdg = hdg0;
+        drawFrame(win);
+    }
 
     // Move: one press = one step of 100 px; holding repeats
     const int l0 = mapWindow()->l, t0 = mapWindow()->t;

@@ -19,6 +19,7 @@ void MapWindow::buildUi()
 {
     ImDrawList &dl = *ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
+    aircraft_ = aircraftSource_ ? aircraftSource_() : std::nullopt; // current position every frame
     const aptmap::MapStyle style =
         aptmap::MapStyle::overlay().withOpacity(settings_.backgroundOpacity, settings_.surfaceOpacity);
 
