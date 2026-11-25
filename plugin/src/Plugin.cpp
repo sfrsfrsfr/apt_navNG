@@ -115,13 +115,23 @@ Plugin::Plugin()
     add("move_right", "AptNavNG: move map window right", Command::repeating([this] { moveWindow(settings_.moveStep, 0); }));
     add("move_up", "AptNavNG: move map window up", Command::repeating([this] { moveWindow(0, settings_.moveStep); }));
     add("move_down", "AptNavNG: move map window down", Command::repeating([this] { moveWindow(0, -settings_.moveStep); }));
-    add("snap_top_left", "AptNavNG: map window to top left", onBegin([this] { snapWindow(SnapPosition::TopLeft); }));
-    add("snap_top_right", "AptNavNG: map window to top right", onBegin([this] { snapWindow(SnapPosition::TopRight); }));
-    add("snap_bottom_left", "AptNavNG: map window to bottom left",
-        onBegin([this] { snapWindow(SnapPosition::BottomLeft); }));
-    add("snap_bottom_right", "AptNavNG: map window to bottom right",
-        onBegin([this] { snapWindow(SnapPosition::BottomRight); }));
-    add("snap_centre", "AptNavNG: map window to screen centre", onBegin([this] { snapWindow(SnapPosition::Centre); }));
+    struct Snap {
+        const char  *name;
+        const char  *where;
+        SnapPosition pos;
+    };
+    for (const Snap s : {Snap{"snap_top_left", "top left", SnapPosition::TopLeft},
+                         Snap{"snap_top_middle", "top middle", SnapPosition::TopMiddle},
+                         Snap{"snap_top_right", "top right", SnapPosition::TopRight},
+                         Snap{"snap_middle_left", "middle left", SnapPosition::MiddleLeft},
+                         Snap{"snap_centre", "screen centre", SnapPosition::Centre},
+                         Snap{"snap_middle_right", "middle right", SnapPosition::MiddleRight},
+                         Snap{"snap_bottom_left", "bottom left", SnapPosition::BottomLeft},
+                         Snap{"snap_bottom_middle", "bottom middle", SnapPosition::BottomMiddle},
+                         Snap{"snap_bottom_right", "bottom right", SnapPosition::BottomRight}}) {
+        add(s.name, (std::string("AptNavNG: map window to ") + s.where).c_str(),
+            onBegin([this, pos = s.pos] { snapWindow(pos); }));
+    }
 
     // Plugins menu
     pluginsMenuItem_ = XPLMAppendMenuItem(XPLMFindPluginsMenu(), APTNAV_PLUGIN_NAME, nullptr, 0);
@@ -346,13 +356,14 @@ void Plugin::snapWindow(SnapPosition where)
     const ScreenBounds sb = screenBounds();
     const int sw = sb.right - sb.left, sh = sb.top - sb.bottom;
     const int w = settings_.windowWidth, h = settings_.windowHeight, m = settings_.snapMargin;
-    switch (where) {
-    case SnapPosition::TopLeft:     settings_.windowLeft = m;          settings_.windowTop = m;          break;
-    case SnapPosition::TopRight:    settings_.windowLeft = sw - w - m; settings_.windowTop = m;          break;
-    case SnapPosition::BottomLeft:  settings_.windowLeft = m;          settings_.windowTop = sh - h - m; break;
-    case SnapPosition::BottomRight: settings_.windowLeft = sw - w - m; settings_.windowTop = sh - h - m; break;
-    case SnapPosition::Centre:      settings_.windowLeft = (sw - w) / 2; settings_.windowTop = (sh - h) / 2; break;
-    }
+    // 3x3 grid: column 0/1/2 = left/middle/right, row 0/1/2 = top/middle/bottom.
+    // The margin applies at screen edges only; middle positions are centred.
+    const auto index = static_cast<int>(where);
+    const int col = index % 3, row = index / 3;
+    const int lefts[] = {m, (sw - w) / 2, sw - w - m};
+    const int tops[] = {m, (sh - h) / 2, sh - h - m};
+    settings_.windowLeft = lefts[col];
+    settings_.windowTop = tops[row];
     applyWindowGeometry();
     settingsChanged();
 }

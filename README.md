@@ -68,7 +68,9 @@ Commands (assign keys in X-Plane's keyboard settings):
 | `aptnavng/toggle_map`                     | Show/hide the map                         |
 | `aptnavng/settings`                       | Open/close the settings window            |
 | `aptnavng/move_left` / `_right` / `_up` / `_down` | Move the map by the step size (repeats while held) |
-| `aptnavng/snap_top_left` / `_top_right` / `_bottom_left` / `_bottom_right` / `_centre` | Snap the map to a screen corner / centre |
+| `aptnavng/snap_top_left` / `_top_middle` / `_top_right` | Snap the map to the top edge of the screen |
+| `aptnavng/snap_middle_left` / `_centre` / `_middle_right` | Snap the map to the left edge / centre / right edge |
+| `aptnavng/snap_bottom_left` / `_bottom_middle` / `_bottom_right` | Snap the map to the bottom edge |
 
 ### Testing without X-Plane (Linux)
 

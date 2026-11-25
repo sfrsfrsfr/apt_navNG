@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 
+#include <cfloat>
+
 namespace aptnav {
 
 SettingsWindow::SettingsWindow(const WindowParams &params, Settings &settings, SettingsActions actions)
@@ -42,30 +44,24 @@ void SettingsWindow::buildUi()
     changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
     label("Snap margin");
     changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
+    // Snap buttons laid out like the screen (order = SnapPosition: row by row)
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted("Snap to");
     ImGui::SameLine(labelWidth);
-    struct SnapButton {
-        const char  *text;
-        SnapPosition pos;
-    };
-    for (const SnapButton b : {SnapButton{"Top left", SnapPosition::TopLeft}, SnapButton{"Top right", SnapPosition::TopRight},
-                               SnapButton{"Centre", SnapPosition::Centre}}) {
-        if (ImGui::SmallButton(b.text) && actions_.snap) {
-            actions_.snap(b.pos);
+    static const char *const snapLabels[] = {"Top left",    "Top middle",    "Top right",
+                                             "Middle left", "Centre",        "Middle right",
+                                             "Bottom left", "Bottom middle", "Bottom right"};
+    if (ImGui::BeginTable("##snap", 3, ImGuiTableFlags_SizingStretchSame)) {
+        for (int i = 0; i < 9; ++i) {
+            ImGui::TableNextColumn();
+            ImGui::PushID(i);
+            if (ImGui::Button(snapLabels[i], {-FLT_MIN, 0}) && actions_.snap) {
+                actions_.snap(static_cast<SnapPosition>(i));
+            }
+            ImGui::PopID();
         }
-        ImGui::SameLine();
+        ImGui::EndTable();
     }
-    ImGui::NewLine();
-    ImGui::Dummy({labelWidth - ImGui::GetStyle().ItemSpacing.x, 0});
-    ImGui::SameLine();
-    for (const SnapButton b : {SnapButton{"Bottom left", SnapPosition::BottomLeft},
-                               SnapButton{"Bottom right", SnapPosition::BottomRight}}) {
-        if (ImGui::SmallButton(b.text) && actions_.snap) {
-            actions_.snap(b.pos);
-        }
-        ImGui::SameLine();
-    }
-    ImGui::NewLine();
 
     ImGui::SeparatorText("Transparency");
     // Shown as transparency (0 % = solid); stored as opacity

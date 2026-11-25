@@ -11,7 +11,12 @@
 namespace aptnav {
 
 enum class ViewMode { FitAirport, FollowAircraft };
-enum class SnapPosition { TopLeft, TopRight, BottomLeft, BottomRight, Centre };
+// Row by row like the screen; the order is used as a 3x3 grid index (keep it).
+enum class SnapPosition {
+    TopLeft, TopMiddle, TopRight,
+    MiddleLeft, Centre, MiddleRight,
+    BottomLeft, BottomMiddle, BottomRight,
+};
 
 struct Settings {
     // Map window, in X-Plane boxels

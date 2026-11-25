@@ -386,7 +386,7 @@ int main(int argc, char **argv)
     expect(started == 1, std::string("XPluginStart (") + name + ", " + sig + ")");
     expect(enable() == 1, "XPluginEnable");
     expect(g_windows.size() == 2, "two windows created (map, settings)");
-    expect(g_cmds.size() == 11, "11 commands created (" + std::to_string(g_cmds.size()) + ")");
+    expect(g_cmds.size() == 15, "15 commands created (" + std::to_string(g_cmds.size()) + ")");
     expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
            "Plugins menu entry 'AptNavNG'");
     expect(g_menuItems.size() == 2 && g_menuItems[0].name == "Show airport map" &&
@@ -435,6 +435,15 @@ int main(int argc, char **argv)
 
     press("aptnavng/snap_bottom_right");
     expect(mapWindow()->r == kScreenW - 20 && mapWindow()->b == 20, "snap_bottom_right with 20 px margin");
+    press("aptnavng/snap_top_middle");
+    expect(mapWindow()->t == kScreenH - 20 && (mapWindow()->l + mapWindow()->r) / 2 == kScreenW / 2,
+           "snap_top_middle: top edge, horizontally centred");
+    press("aptnavng/snap_middle_right");
+    expect(mapWindow()->r == kScreenW - 20 && std::abs((mapWindow()->t + mapWindow()->b) / 2 - kScreenH / 2) <= 1,
+           "snap_middle_right: right edge, vertically centred");
+    press("aptnavng/snap_bottom_middle");
+    expect(mapWindow()->b == 20 && (mapWindow()->l + mapWindow()->r) / 2 == kScreenW / 2,
+           "snap_bottom_middle: bottom edge, horizontally centred");
     press("aptnavng/snap_top_left");
     expect(mapWindow()->l == 20 && mapWindow()->t == kScreenH - 20, "snap_top_left with 20 px margin");
 
