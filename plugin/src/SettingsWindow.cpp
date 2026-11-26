@@ -35,7 +35,47 @@ void SettingsWindow::buildUi()
         actions_.setMapVisible(visible);
     }
 
+    ImGui::SeparatorText("View");
+    int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;
+    if (ImGui::RadioButton("Whole airport", &mode, 0)) {
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::RadioButton("Follow aircraft", &mode, 1)) {
+        changed = true;
+    }
+    s.viewMode = mode == 1 ? ViewMode::FollowAircraft : ViewMode::FitAirport;
+    ImGui::BeginDisabled(s.viewMode != ViewMode::FollowAircraft);
+    label("Follow zoom");
+    // Reversed range: dragging right zooms in (fewer metres per pixel)
+    changed |= ImGui::SliderFloat("##zoom", &s.followMetresPerPixel, 20.0f, 0.05f, "%.2f m/px",
+                                  ImGuiSliderFlags_Logarithmic);
+    ImGui::EndDisabled();
+    changed |= ImGui::Checkbox("Aircraft heading up (otherwise north up)", &s.headingUp);
+
     ImGui::SeparatorText("Map window");
+    // Snap buttons laid out like the screen (order = SnapPosition: row by row)
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Snap to");
+    ImGui::SameLine(labelWidth);
+    static const char *const snapLabels[] = {"Top left",    "Top middle",    "Top right",
+                                             "Middle left", "Centre",        "Middle right",
+                                             "Bottom left", "Bottom middle", "Bottom right"};
+    if (ImGui::BeginTable("##snap", 3, ImGuiTableFlags_SizingStretchSame)) {
+        for (int i = 0; i < 9; ++i) {
+            ImGui::TableNextColumn();
+            ImGui::PushID(i);
+            if (ImGui::Button(snapLabels[i], {-FLT_MIN, 0}) && actions_.snap) {
+                actions_.snap(static_cast<SnapPosition>(i));
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndTable();
+    }
+    label("Snap margin");
+    changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
+    label("Move step");
+    changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
     // Window size. With "keep aspect ratio" one side follows the other; the
     // ratio is captured when the lock is switched on (or the window opens).
     if (!s.keepAspectRatio || lockedRatio_ <= 0.0) {
@@ -59,28 +99,6 @@ void SettingsWindow::buildUi()
         lockedRatio_ = 0.0; // re-captured from the current size
         changed = true;
     }
-    label("Move step");
-    changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
-    label("Snap margin");
-    changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
-    // Snap buttons laid out like the screen (order = SnapPosition: row by row)
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Snap to");
-    ImGui::SameLine(labelWidth);
-    static const char *const snapLabels[] = {"Top left",    "Top middle",    "Top right",
-                                             "Middle left", "Centre",        "Middle right",
-                                             "Bottom left", "Bottom middle", "Bottom right"};
-    if (ImGui::BeginTable("##snap", 3, ImGuiTableFlags_SizingStretchSame)) {
-        for (int i = 0; i < 9; ++i) {
-            ImGui::TableNextColumn();
-            ImGui::PushID(i);
-            if (ImGui::Button(snapLabels[i], {-FLT_MIN, 0}) && actions_.snap) {
-                actions_.snap(static_cast<SnapPosition>(i));
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
 
     ImGui::SeparatorText("Transparency");
     // Shown as transparency (0 % = solid); stored as opacity
@@ -95,24 +113,6 @@ void SettingsWindow::buildUi()
         s.surfaceOpacity = 1.0f - surf / 100.0f;
         changed = true;
     }
-
-    ImGui::SeparatorText("View");
-    int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;
-    if (ImGui::RadioButton("Whole airport", &mode, 0)) {
-        changed = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::RadioButton("Follow aircraft", &mode, 1)) {
-        changed = true;
-    }
-    s.viewMode = mode == 1 ? ViewMode::FollowAircraft : ViewMode::FitAirport;
-    ImGui::BeginDisabled(s.viewMode != ViewMode::FollowAircraft);
-    label("Follow zoom");
-    // Reversed range: dragging right zooms in (fewer metres per pixel)
-    changed |= ImGui::SliderFloat("##zoom", &s.followMetresPerPixel, 20.0f, 0.05f, "%.2f m/px",
-                                  ImGuiSliderFlags_Logarithmic);
-    ImGui::EndDisabled();
-    changed |= ImGui::Checkbox("Aircraft heading up (otherwise north up)", &s.headingUp);
 
     ImGui::SeparatorText("Layers");
     auto pair = [&](const char *a, bool *va, const char *b, bool *vb) {
