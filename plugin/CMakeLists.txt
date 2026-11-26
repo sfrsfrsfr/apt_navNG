@@ -14,6 +14,7 @@ add_library(aptnav_plugin MODULE
     src/PluginMain.cpp
     src/Settings.cpp
     src/SettingsWindow.cpp
+    src/Traffic.cpp
 )
 
 target_include_directories(aptnav_plugin PRIVATE src)

@@ -69,6 +69,7 @@ void forEachBool(Settings &s, Fn &&fn)
     fn("layer_taxiway_labels", s.layers.taxiwayLabels);
     fn("layer_parking", s.layers.startups);
     fn("layer_parking_labels", s.layers.startupLabels);
+    fn("layer_traffic", s.layers.traffic);
 }
 
 template <typename Fn>

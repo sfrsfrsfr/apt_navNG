@@ -10,6 +10,7 @@
 #include <imgui.h>
 
 #include <optional>
+#include <span>
 
 namespace aptmap {
 
@@ -21,6 +22,7 @@ struct MapStyle {
     ImU32 taxiEdge, taxiEdgeRunway, taxiEdgeActive;
     ImU32 startup;
     ImU32 aircraft, aircraftShade, aircraftOutline;  // user aircraft: lit half, shaded half, edge
+    ImU32 traffic, trafficShade, trafficOutline;     // other aircraft, same symbol
     ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
 
     static MapStyle dark();     // desktop viewer
@@ -47,8 +49,8 @@ struct DrawStats {
 // (nullptr/0 = current ImGui font and size).
 DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &camera, ImVec2 origin, ImVec2 size,
                   const MapLayers &layers, const MapStyle &style,
-                  const std::optional<AircraftMarker> &aircraft = std::nullopt, ImFont *font = nullptr,
-                  float fontSize = 0.0f);
+                  const std::optional<AircraftMarker> &aircraft = std::nullopt,
+                  std::span<const AircraftMarker> traffic = {}, ImFont *font = nullptr, float fontSize = 0.0f);
 
 // Scale bar in the bottom-left corner of the viewport.
 void drawScaleBar(ImDrawList &dl, const Camera &camera, ImVec2 origin, ImVec2 size, const MapStyle &style);

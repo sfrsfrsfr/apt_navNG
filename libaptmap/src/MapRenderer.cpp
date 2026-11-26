@@ -35,6 +35,9 @@ MapStyle MapStyle::dark()
     s.aircraft = IM_COL32(255, 72, 60, 255);        // red, lit half
     s.aircraftShade = IM_COL32(168, 18, 18, 255);   // red, shaded half
     s.aircraftOutline = IM_COL32(70, 0, 0, 255);
+    s.traffic = IM_COL32(90, 165, 255, 255);         // other aircraft: blue, lit half
+    s.trafficShade = IM_COL32(28, 92, 200, 255);     // shaded half
+    s.trafficOutline = IM_COL32(8, 24, 64, 255);
     s.labelBackground = IM_COL32(10, 14, 18, 210);
     s.labelText = IM_COL32(255, 220, 60, 255);
     s.runwayLabelText = IM_COL32(255, 255, 255, 255);
@@ -209,6 +212,7 @@ private:
 
 DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec2 origin, ImVec2 size,
                   const MapLayers &layers, const MapStyle &st, const std::optional<AircraftMarker> &aircraft,
+                  std::span<const AircraftMarker> traffic,
                   ImFont *font, float fontSize)
 {
     if (!font) {
@@ -351,19 +355,19 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
         }
     }
 
-    if (aircraft) {
-        const float len = px(aircraft->lengthM, 14.0f, 400.0f);
-        const float h = (aircraft->headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
-        const ImVec2 p = x(aircraft->pos);
+    // Aircraft symbol: arrow split along the centreline into a lit left half and
+    // a shaded right half ("3D" ridge), with a dark edge.
+    auto drawAircraft = [&](const AircraftMarker &a, ImU32 lit, ImU32 shade, ImU32 edge) {
+        const float len = px(a.lengthM, 14.0f, 400.0f);
+        const float h = (a.headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
+        const ImVec2 p = x(a.pos);
         const ImVec2 f{std::sin(h), -std::cos(h)}, sd{-f.y, f.x};
-        auto at = [&](float a, float b) { return ImVec2{p.x + f.x * a * len + sd.x * b * len, p.y + f.y * a * len + sd.y * b * len}; };
-        // Two halves split along the centreline: lit left half, shaded right half ("3D" ridge)
-        dl.AddTriangleFilled(at(0.5f, 0), at(-0.3f, 0), at(-0.5f, -0.35f), st.aircraft);
-        dl.AddTriangleFilled(at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), st.aircraftShade);
+        auto at = [&](float u, float v) { return ImVec2{p.x + f.x * u * len + sd.x * v * len, p.y + f.y * u * len + sd.y * v * len}; };
+        dl.AddTriangleFilled(at(0.5f, 0), at(-0.3f, 0), at(-0.5f, -0.35f), lit);
+        dl.AddTriangleFilled(at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), shade);
         const ImVec2 outline[] = {at(0.5f, 0), at(-0.5f, 0.35f), at(-0.3f, 0), at(-0.5f, -0.35f)};
-        dl.AddPolyline(outline, 4, st.aircraftOutline, ImDrawFlags_Closed, 1.0f);
-    }
-
+        dl.AddPolyline(outline, 4, edge, ImDrawFlags_Closed, 1.0f);
+    };
     // Labels, highest priority first
     LabelPlacer labels(dl, font, fontSize, origin, vmax, st);
     if (layers.runways && layers.runwayLabels) {
@@ -400,6 +404,19 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImVec2 p = x(s.pos);
             labels.place({p.x, p.y + fontSize * 1.1f}, s.name, st.startupLabelText);
         }
+    }
+
+    // Aircraft last, so labels never hide them; other aircraft before the
+    // user aircraft, which is always on top.
+    if (layers.traffic) {
+        for (const auto &t : traffic) {
+            if (view.contains(t.pos)) {
+                drawAircraft(t, st.traffic, st.trafficShade, st.trafficOutline);
+            }
+        }
+    }
+    if (aircraft) {
+        drawAircraft(*aircraft, st.aircraft, st.aircraftShade, st.aircraftOutline);
     }
 
     dl.PopClipRect();

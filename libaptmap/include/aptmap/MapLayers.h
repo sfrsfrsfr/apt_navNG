@@ -15,6 +15,7 @@ struct MapLayers {
     bool taxiwayLabels = true;
     bool startups = true;
     bool startupLabels = true;
+    bool traffic = true;        // other (multiplayer / AI) aircraft on the ground
 
     bool operator==(const MapLayers &) const = default;
 };

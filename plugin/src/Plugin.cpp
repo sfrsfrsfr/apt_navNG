@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 namespace fs = std::filesystem;
 
@@ -64,6 +65,7 @@ Plugin::Plugin()
     lonRef_ = XPLMFindDataRef("sim/flightmodel/position/longitude");
     headingRef_ = XPLMFindDataRef("sim/flightmodel/position/true_psi");
     onGroundRef_ = XPLMFindDataRef("sim/flightmodel/failures/onground_any");
+    traffic_ = std::make_unique<Traffic>();
 
     // Windows
     const fs::path font = xplaneRoot_ / "Resources" / "fonts" / "DejaVuSans.ttf";
@@ -72,6 +74,11 @@ Plugin::Plugin()
     mapParams.fontSize = 14.0f;
     map_ = std::make_unique<MapWindow>(mapParams, settings_);
     map_->setAircraftSource([this] { return readAircraft(); });
+    map_->setTrafficSource([this](std::vector<AircraftState> &out) {
+        // Height check against the shown airport's elevation (apt.dat, feet)
+        const double elevationM = airport_ ? airport_->elevationFt * 0.3048 : std::nan("");
+        traffic_->readOnGround(out, elevationM);
+    });
     applyWindowGeometry();
 
     const ScreenBounds sb = screenBounds();

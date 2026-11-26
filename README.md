@@ -50,6 +50,13 @@ A borderless map window that shows the airport the user aircraft is at. It
 ignores the mouse (pure overlay); everything is controlled through commands and
 the settings window.
 
+- **Aircraft**: the user aircraft (red) and other aircraft on the ground
+  (multiplayer / AI, blue) from the TCAS target datarefs
+  `sim/cockpit2/tcas/targets/...`; positions are read every frame. Airborne
+  traffic is not shown: weight on wheels must be set and the aircraft at most
+  50 m above the airport elevation (some traffic sources never clear the
+  on-ground flag). Layer "Multiplayer" switches them off.
+
 - **Airport detection** (once per second): the airport whose area contains the
   aircraft (boundary, else the outline of its pavements/runways/taxiways), else
   the nearest one within 1 NM. When the aircraft leaves that range airborne, the

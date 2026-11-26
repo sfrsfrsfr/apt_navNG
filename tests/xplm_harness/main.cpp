@@ -76,9 +76,26 @@ struct Cmd {
 std::map<std::string, std::unique_ptr<Cmd>> g_cmds;
 
 struct DataRef {
-    double value = 0;
+    double              value = 0;
+    std::vector<double> array; // array datarefs (int[] / float[])
 };
 std::map<std::string, std::unique_ptr<DataRef>> g_refs;
+
+// Array reads like X-Plane: out == nullptr returns the array size; otherwise
+// copies up to `max` values from `offset` and returns how many were copied.
+template <typename T>
+int getArray(XPLMDataRef r, T *out, int offset, int max)
+{
+    const auto &a = static_cast<DataRef *>(r)->array;
+    if (!out) {
+        return static_cast<int>(a.size());
+    }
+    int n = 0;
+    for (int i = offset; i < static_cast<int>(a.size()) && n < max; ++i, ++n) {
+        out[n] = static_cast<T>(a[static_cast<std::size_t>(i)]);
+    }
+    return n;
+}
 
 struct MenuItem {
     std::string name;
@@ -127,6 +144,9 @@ XPLM_API XPLMDataRef XPLMFindDataRef(const char *name) { return &ref(name); }
 XPLM_API double XPLMGetDatad(XPLMDataRef r) { return static_cast<DataRef *>(r)->value; }
 XPLM_API float XPLMGetDataf(XPLMDataRef r) { return static_cast<float>(static_cast<DataRef *>(r)->value); }
 XPLM_API int XPLMGetDatai(XPLMDataRef r) { return static_cast<int>(static_cast<DataRef *>(r)->value); }
+
+XPLM_API int XPLMGetDatavi(XPLMDataRef r, int *out, int offset, int max) { return getArray(r, out, offset, max); }
+XPLM_API int XPLMGetDatavf(XPLMDataRef r, float *out, int offset, int max) { return getArray(r, out, offset, max); }
 
 XPLM_API XPLMCommandRef XPLMCreateCommand(const char *name, const char *)
 {
@@ -591,6 +611,68 @@ int main(int argc, char **argv)
         expect(changed > 50, "aircraft moves on the map every frame (" + std::to_string(changed) + " pixels changed)");
         lat = lat0;
         hdg = hdg0;
+        drawFrame(win);
+    }
+
+    // Other aircraft (TCAS targets): only those on the ground are drawn,
+    // inactive slots (mode-S id 0) are ignored, gaps between slots are fine.
+    {
+        const double ownLat = ref("sim/flightmodel/position/latitude").value;
+        const double ownLon = ref("sim/flightmodel/position/longitude").value;
+        auto &num = ref("sim/cockpit2/tcas/indicators/tcas_num_acf").value;
+        auto &modeS = ref("sim/cockpit2/tcas/targets/modeS_id").array;
+        auto &wow = ref("sim/cockpit2/tcas/targets/position/weight_on_wheels").array;
+        auto &psi = ref("sim/cockpit2/tcas/targets/position/psi").array;
+        modeS.assign(64, 0);
+        wow.assign(64, 0);
+        psi.assign(64, 0);
+        auto place = [](int slot, double lat, double lon) {
+            ::ref("sim/cockpit2/tcas/targets/position/double/plane" + std::to_string(slot) + "_lat").value = lat;
+            ::ref("sim/cockpit2/tcas/targets/position/double/plane" + std::to_string(slot) + "_lon").value = lon;
+        };
+        int w, h;
+        num = 1; // only the user aircraft
+        drawFrame(win);
+        const auto none = readPixels(win, w, h);
+
+        num = 2; // slot 1: on the ground, ~800 m east of the user aircraft
+        modeS[1] = 0xABC123;
+        wow[1] = 1;
+        psi[1] = 270;
+        place(1, ownLat, ownLon + 0.011);
+        drawFrame(win);
+        const auto ground = readPixels(win, w, h);
+        expect(differingPixels(none, ground) > 50, "multiplayer aircraft on the ground is drawn (" +
+                                                       std::to_string(differingPixels(none, ground)) + " pixels)");
+        screenshot(win, g_work + "/3_traffic.ppm");
+
+        wow[1] = 0; // airborne
+        drawFrame(win);
+        expect(differingPixels(none, readPixels(win, w, h)) == 0, "airborne multiplayer aircraft is not drawn");
+
+        // Some traffic sources keep weight_on_wheels set after take-off:
+        // far above the airport the aircraft must disappear anyway.
+        wow[1] = 1;
+        auto &ele1 = ::ref("sim/cockpit2/tcas/targets/position/double/plane1_ele").value;
+        ele1 = 3000.0; // metres MSL, far above any airport
+        drawFrame(win);
+        expect(differingPixels(none, readPixels(win, w, h)) == 0,
+               "climbing aircraft with a stuck on-ground flag is not drawn");
+        ele1 = 0.0;
+
+        wow[1] = 1;
+        modeS[1] = 0; // inactive slot
+        drawFrame(win);
+        expect(differingPixels(none, readPixels(win, w, h)) == 0, "inactive TCAS slot is not drawn");
+
+        modeS[5] = 0xDEF456; // gap: slots 1-4 unused, slot 5 active
+        wow[5] = 1;
+        psi[5] = 90;
+        place(5, ownLat - 0.004, ownLon);
+        drawFrame(win);
+        expect(differingPixels(none, readPixels(win, w, h)) > 50, "TCAS target after a gap in the slots is drawn");
+
+        num = 1; // back to no traffic for the rest of the run
         drawFrame(win);
     }
 

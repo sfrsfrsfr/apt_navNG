@@ -53,7 +53,16 @@ void MapWindow::buildUi()
         camera_.fit(geometry_->bounds, vsize, 0.03);
     }
 
-    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, settings_.layers, style, marker);
+    // Other aircraft (read every frame, like the user aircraft)
+    trafficMarkers_.clear();
+    if (settings_.layers.traffic && trafficSource_) {
+        trafficSource_(traffic_);
+        for (const auto &t : traffic_) {
+            trafficMarkers_.push_back({geometry_->projection.toLocal(t.position), t.headingDeg, 30.0f});
+        }
+    }
+
+    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, settings_.layers, style, marker, trafficMarkers_);
 
     // Airport name in the top-left corner
     if (!title_.empty()) {

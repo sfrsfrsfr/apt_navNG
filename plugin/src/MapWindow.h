@@ -12,6 +12,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace aptnav {
 
@@ -34,6 +35,11 @@ public:
     using AircraftSource = std::function<std::optional<AircraftState>()>;
     void setAircraftSource(AircraftSource source) { aircraftSource_ = std::move(source); }
 
+    // Other aircraft to show (already filtered, e.g. on the ground only);
+    // also called every frame.
+    using TrafficSource = std::function<void(std::vector<AircraftState> &)>;
+    void setTrafficSource(TrafficSource source) { trafficSource_ = std::move(source); }
+
 private:
     void buildUi() override;
 
@@ -43,6 +49,9 @@ private:
     std::string                  message_;
     AircraftSource               aircraftSource_;
     std::optional<AircraftState> aircraft_;     // read at the start of each frame
+    TrafficSource                trafficSource_;
+    std::vector<AircraftState>   traffic_;      // reused every frame (no allocations)
+    std::vector<aptmap::AircraftMarker> trafficMarkers_;
     aptmap::Camera               camera_;
 };
 

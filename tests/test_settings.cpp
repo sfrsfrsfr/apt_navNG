@@ -38,6 +38,7 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.layers.taxiNetwork = true;
     s.layers.startupLabels = false;
     s.layers.boundary = false;
+    s.layers.traffic = false;
 
     std::stringstream io;
     writeSettings(io, s);

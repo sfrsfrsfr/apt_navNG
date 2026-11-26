@@ -6,6 +6,7 @@
 
 #include "Command.h"
 #include "MapWindow.h"
+#include "Traffic.h"
 #include "Settings.h"
 #include "SettingsWindow.h"
 
@@ -74,6 +75,7 @@ private:
     std::string                             airportIdent_;
     bool                                    wasInRange_ = false;
 
+    std::unique_ptr<Traffic>        traffic_;   // other aircraft (TCAS datarefs)
     std::unique_ptr<MapWindow>      map_;
     std::unique_ptr<SettingsWindow> settingsWindow_;
 

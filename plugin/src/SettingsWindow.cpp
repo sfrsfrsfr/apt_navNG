@@ -124,7 +124,7 @@ void SettingsWindow::buildUi()
     pair("Runways", &s.layers.runways, "Runway names", &s.layers.runwayLabels);
     pair("Lines", &s.layers.lines, "Taxi network", &s.layers.taxiNetwork);
     pair("Taxiway names", &s.layers.taxiwayLabels, "Parking", &s.layers.startups);
-    changed |= ImGui::Checkbox("Parking names", &s.layers.startupLabels);
+    pair("Parking names", &s.layers.startupLabels, "Multiplayer", &s.layers.traffic);
 
     ImGui::Separator();
     if (ImGui::Button("Reset to defaults")) {
