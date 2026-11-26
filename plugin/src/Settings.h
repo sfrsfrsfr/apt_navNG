@@ -26,7 +26,6 @@ struct Settings {
     int windowTop = 80;
     int moveStep = 100;    // per move command
     int snapMargin = 20;   // distance to the screen edge for snap commands
-    int cornerRadius = 12; // map window corners in px, 0 = square
     bool keepAspectRatio = true; // width/height edits keep the current ratio
     bool autoShow = true;        // show the map when the aircraft lands at an airport
 

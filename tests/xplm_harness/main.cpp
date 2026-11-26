@@ -596,7 +596,7 @@ int main(int argc, char **argv)
     drawFrame(win); // second frame: font texture uploaded on the first
     screenshot(win, g_work + "/1_map.ppm");
 
-    // Rounded corners (default radius 12 px): the corner pixel shows the sky,
+    // Rounded corners (fixed radius 12 px): the corner pixel shows the sky,
     // the middle of the left edge the map; the stencil state is restored.
     {
         int w, h;

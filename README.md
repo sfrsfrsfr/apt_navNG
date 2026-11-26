@@ -65,10 +65,10 @@ the settings window.
   touchdown counts after at least 5 s in the air).
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
   shown), *Settings...*
+- **Map window**: rounded corners (12 px; the map is clipped to them with a
+  stencil mask).
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): auto show
-  after landing, window size,
-  corner radius (the map is clipped to the rounded window with a stencil mask),
-  move step, snap margin, background transparency, surface & label transparency
+  after landing, window size, move step, snap margin, background transparency, surface & label transparency
   (0 % = solid; stored as `*_opacity` in the file), whole
   airport or follow aircraft (with zoom), heading up, map layers.
 

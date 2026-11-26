@@ -82,7 +82,6 @@ void forEachInt(Settings &s, Fn &&fn)
     fn("window_top", s.windowTop);
     fn("move_step", s.moveStep);
     fn("snap_margin", s.snapMargin);
-    fn("corner_radius", s.cornerRadius);
 }
 
 template <typename Fn>
@@ -103,7 +102,6 @@ void Settings::clamp()
     windowTop = std::clamp(windowTop, -20000, 20000);
     moveStep = std::clamp(moveStep, 1, 2000);
     snapMargin = std::clamp(snapMargin, 0, 500);
-    cornerRadius = std::clamp(cornerRadius, 0, 100);
     backgroundOpacity = std::clamp(backgroundOpacity, 0.0f, 1.0f);
     surfaceOpacity = std::clamp(surfaceOpacity, 0.0f, 1.0f);
     followMetresPerPixel = std::clamp(followMetresPerPixel, 0.05f, 20.0f);

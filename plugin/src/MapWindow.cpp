@@ -24,7 +24,7 @@ void MapWindow::buildUi()
     aircraft_ = aircraftSource_ ? aircraftSource_() : std::nullopt; // current position every frame
     aptmap::MapStyle style =
         aptmap::MapStyle::overlay().withOpacity(settings_.backgroundOpacity, settings_.surfaceOpacity);
-    const auto radius = static_cast<float>(settings_.cornerRadius);
+    constexpr float radius = 12.0f; // rounded window corners, px
     style.cornerRadius = radius;
     setCornerRadius(radius); // clips everything below to the rounded window
 
