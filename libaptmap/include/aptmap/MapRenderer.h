@@ -24,6 +24,7 @@ struct MapStyle {
     ImU32 aircraft, aircraftShade, aircraftOutline;  // user aircraft: lit half, shaded half, edge
     ImU32 traffic, trafficShade, trafficOutline;     // other aircraft, same symbol
     ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
+    ImU32 compassNorth, compassNorthShade, compassSouth;  // north indicator needle
 
     static MapStyle dark();     // desktop viewer
     static MapStyle overlay();  // in-sim window: opaque black background, opaque surfaces and labels
@@ -54,5 +55,10 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &cam
 
 // Scale bar in the bottom-left corner of the viewport.
 void drawScaleBar(ImDrawList &dl, const Camera &camera, ImVec2 origin, ImVec2 size, const MapStyle &style);
+
+// North indicator in the top-right corner of the viewport: a needle on a
+// round label-coloured disk, pointing to true north (follows the camera's
+// heading up), with an "N" at its tip. Sized from the current ImGui font.
+void drawNorthArrow(ImDrawList &dl, const Camera &camera, ImVec2 origin, ImVec2 size, const MapStyle &style);
 
 } // namespace aptmap

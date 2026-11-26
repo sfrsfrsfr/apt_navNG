@@ -63,6 +63,7 @@ void MapWindow::buildUi()
     }
 
     aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, settings_.layers, style, marker, trafficMarkers_);
+    aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
 
     // Airport name in the top-left corner
     if (!title_.empty()) {

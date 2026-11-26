@@ -42,6 +42,9 @@ MapStyle MapStyle::dark()
     s.labelText = IM_COL32(255, 220, 60, 255);
     s.runwayLabelText = IM_COL32(255, 255, 255, 255);
     s.startupLabelText = IM_COL32(150, 225, 255, 255);
+    s.compassNorth = IM_COL32(240, 240, 240, 255);       // north half: white, lit side
+    s.compassNorthShade = IM_COL32(160, 164, 170, 255);  // shaded side
+    s.compassSouth = IM_COL32(80, 84, 92, 255);          // south half: dark grey
     return s;
 }
 
@@ -448,6 +451,32 @@ void drawScaleBar(ImDrawList &dl, const Camera &cam, ImVec2 origin, ImVec2 size,
         std::snprintf(text, sizeof text, "%g m", step);
     }
     dl.AddText({b.x + h * 0.4f, a.y - h * 0.8f}, st.runwayMarking, text);
+}
+
+void drawNorthArrow(ImDrawList &dl, const Camera &cam, ImVec2 origin, ImVec2 size, const MapStyle &st)
+{
+    const float fs = ImGui::GetFontSize();
+    const float needle = fs * 1.1f;        // half length of the needle
+    const float radius = fs * 2.4f;        // disk; leaves room for the "N" beyond the north tip
+    const float margin = fs * 0.5f;
+    const ImVec2 c{origin.x + size.x - radius - margin, origin.y + radius + margin};
+
+    // Screen direction of true north: up when north up, else turned by -headingUp
+    const float a = static_cast<float>(-cam.headingUpDeg * std::numbers::pi / 180.0);
+    const ImVec2 n{std::sin(a), -std::cos(a)}, side{-n.y, n.x};
+    auto at = [&](float u, float v) { return ImVec2{c.x + n.x * u + side.x * v, c.y + n.y * u + side.y * v}; };
+    const float w = needle * 0.3f;
+
+    dl.AddCircleFilled(c, radius, st.labelBackground, 32);
+    dl.AddCircle(c, radius, st.compassSouth, 32, 1.0f);
+    // South half, then the two-tone north half on top
+    dl.AddTriangleFilled(at(-needle, 0), at(0, w), at(0, -w), st.compassSouth);
+    dl.AddTriangleFilled(at(needle, 0), at(0, -w), at(0, 0), st.compassNorth);
+    dl.AddTriangleFilled(at(needle, 0), at(0, 0), at(0, w), st.compassNorthShade);
+
+    const ImVec2 ts = ImGui::CalcTextSize("N");
+    const ImVec2 lp = at(needle + fs * 0.6f, 0);
+    dl.AddText({lp.x - ts.x * 0.5f, lp.y - ts.y * 0.5f}, st.compassNorth, "N");
 }
 
 } // namespace aptmap

@@ -313,6 +313,7 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
     // Smoothed so the number is readable; the first frame of an airport sets it directly
     drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
     aptmap::drawScaleBar(dl, camera_, origin, size, style_);
+    aptmap::drawNorthArrow(dl, camera_, origin, size, style_);
     if (!hoverText_.empty()) {
         const ImVec2 ts = ImGui::CalcTextSize(hoverText_.c_str());
         const float pad = ImGui::GetFontSize() * 0.5f;
