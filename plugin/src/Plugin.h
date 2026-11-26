@@ -45,6 +45,7 @@ private:
     float flightLoop();
 
     std::optional<AircraftState> readAircraft() const;
+    void updateLanding(const AircraftState &aircraft);
     void updateAirport(const AircraftState &aircraft);
     void loadAirport(const aptdat::IndexedAirport &entry);
 
@@ -74,6 +75,11 @@ private:
     aptmap::MapGeometry                     geometry_;
     std::string                             airportIdent_;
     bool                                    wasInRange_ = false;
+
+    // Landing detection for "auto show": time the aircraft left the ground
+    // (unset while on the ground) and a touchdown waiting for its airport.
+    std::optional<float> airborneSince_;
+    bool                 autoShowPending_ = false;
 
     std::unique_ptr<Traffic>        traffic_;   // other aircraft (TCAS datarefs)
     std::unique_ptr<MapWindow>      map_;

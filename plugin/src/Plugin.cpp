@@ -20,6 +20,9 @@ namespace aptnav {
 namespace {
 
 constexpr float kLoopInterval = 1.0f;      // airport detection rate (s)
+// A touchdown counts as a landing only after this long in the air; filters
+// bounces and the short drop when X-Plane places the aircraft on a runway.
+constexpr float kMinAirborneSeconds = 5.0f;
 constexpr float kSaveDelay = 2.0f;         // save settings this long after the last change (s)
 
 fs::path systemPath()
@@ -260,6 +263,7 @@ float Plugin::flightLoop()
     // Airport detection only; the map window reads the position itself every frame
     const auto aircraft = readAircraft();
     if (aircraft) {
+        updateLanding(*aircraft);
         updateAirport(*aircraft);
     }
     updateMenu();
@@ -280,6 +284,22 @@ std::optional<AircraftState> Plugin::readAircraft() const
     return a;
 }
 
+void Plugin::updateLanding(const AircraftState &aircraft)
+{
+    const float now = XPLMGetElapsedTime();
+    if (!aircraft.onGround) {
+        if (!airborneSince_) {
+            airborneSince_ = now;
+        }
+        autoShowPending_ = false;
+        return;
+    }
+    if (airborneSince_ && now - *airborneSince_ >= kMinAirborneSeconds && settings_.autoShow) {
+        autoShowPending_ = true; // shown by updateAirport once the airport is known
+    }
+    airborneSince_.reset();
+}
+
 void Plugin::updateAirport(const AircraftState &aircraft)
 {
     const auto r = locator_->update(aircraft.position);
@@ -295,6 +315,14 @@ void Plugin::updateAirport(const AircraftState &aircraft)
         // Left the airport in the air: close. The user reopens it (command/menu).
         log::write("left " + airportIdent_ + " airborne: closing the map");
         setMapVisible(false);
+    }
+    if (autoShowPending_ && inRange) {
+        // Landed (or taxied into range after landing nearby): show once
+        autoShowPending_ = false;
+        if (settings_.autoShow && !map_->isVisible()) {
+            log::write("landed at " + airportIdent_ + ": showing the map");
+            setMapVisible(true);
+        }
     }
     if (!airport_) {
         map_->setMessage(inRange ? "" : "No airport within 1 NM");

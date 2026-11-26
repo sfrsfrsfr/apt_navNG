@@ -59,6 +59,7 @@ template <typename Fn>
 void forEachBool(Settings &s, Fn &&fn)
 {
     fn("keep_aspect_ratio", s.keepAspectRatio);
+    fn("auto_show", s.autoShow);
     fn("heading_up", s.headingUp);
     fn("layer_boundary", s.layers.boundary);
     fn("layer_pavements", s.layers.pavements);

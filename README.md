@@ -60,10 +60,13 @@ the settings window.
 - **Airport detection** (once per second): the airport whose area contains the
   aircraft (boundary, else the outline of its pavements/runways/taxiways), else
   the nearest one within 1 NM. When the aircraft leaves that range airborne, the
-  map closes; it only reopens when you open it.
+  map closes; it only reopens when you open it, or when the aircraft lands at an
+  airport (setting *Show automatically after landing*, on by default; a
+  touchdown counts after at least 5 s in the air).
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
   shown), *Settings...*
-- **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): window size,
+- **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): auto show
+  after landing, window size,
   corner radius (the map is clipped to the rounded window with a stencil mask),
   move step, snap margin, background transparency, surface & label transparency
   (0 % = solid; stored as `*_opacity` in the file), whole
@@ -85,7 +88,7 @@ Commands (assign keys in X-Plane's keyboard settings):
 `xplm-harness` loads the built `.xpl`, provides the XPLM functions it uses on
 top of a real OpenGL context and runs a scripted session (indexing, airport
 detection, rendering, move/snap commands, settings window, auto-close,
-settings saved), writing screenshots to the work directory:
+auto show after landing, settings saved), writing screenshots to the work directory:
 
 ```bash
 build/debug/tests/xplm_harness/xplm-harness build/debug/AptNavNG/lin_x64/AptNavNG.xpl \

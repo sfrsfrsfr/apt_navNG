@@ -6,7 +6,7 @@
 //
 // Test mode (default) checks: start/enable, background indexing, airport
 // detection, map rendering, move/snap commands, settings window, auto-close
-// when airborne out of range, settings saved on stop.
+// when airborne out of range, auto show after landing, settings saved on stop.
 //
 // --preview FILE.png: only opens the settings window (default settings) and
 // saves it as a PNG, then exits.
@@ -732,6 +732,8 @@ int main(int argc, char **argv)
     expect(!g_windows[1]->visible, "settings command closes the settings window");
 
     // Fly away: airborne and out of range -> auto-close
+    const double homeLat = ref("sim/flightmodel/position/latitude").value;
+    const double homeLon = ref("sim/flightmodel/position/longitude").value;
     ref("sim/flightmodel/failures/onground_any").value = 0;
     ref("sim/flightmodel/position/latitude").value = 35.0; // mid Atlantic: no airport anywhere near
     ref("sim/flightmodel/position/longitude").value = -40.0;
@@ -742,6 +744,23 @@ int main(int argc, char **argv)
     }
     expect(!mapWindow()->visible, "map closes when leaving the airport airborne");
     expect(!g_menuItems[0].checked, "'Show airport map' unchecked after auto-close");
+
+    // Land at EDDM again (airborne long enough) -> auto show
+    const double airborneUntil = now() + 6.0;
+    while (now() < airborneUntil) {
+        runLoops();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    ref("sim/flightmodel/position/latitude").value = homeLat;
+    ref("sim/flightmodel/position/longitude").value = homeLon;
+    ref("sim/flightmodel/failures/onground_any").value = 1;
+    const double landDeadline = now() + 20.0;
+    while (!mapWindow()->visible && now() < landDeadline) {
+        runLoops();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    expect(mapWindow()->visible, "map shows automatically after landing");
+    expect(g_menuItems[0].checked, "'Show airport map' checked after auto show");
 
     disable();
     stop();

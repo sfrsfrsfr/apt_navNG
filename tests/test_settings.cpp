@@ -31,6 +31,7 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.snapMargin = 0;
     s.cornerRadius = 30;
     s.keepAspectRatio = false;
+    s.autoShow = false;
     s.backgroundOpacity = 0.25f;
     s.surfaceOpacity = 0.75f;
     s.viewMode = ViewMode::FollowAircraft;

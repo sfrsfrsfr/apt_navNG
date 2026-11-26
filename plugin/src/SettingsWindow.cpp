@@ -34,6 +34,7 @@ void SettingsWindow::buildUi()
     if (ImGui::Checkbox("Show airport map", &visible) && actions_.setMapVisible) {
         actions_.setMapVisible(visible);
     }
+    changed |= ImGui::Checkbox("Show automatically after landing", &s.autoShow);
 
     ImGui::SeparatorText("View");
     int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;
