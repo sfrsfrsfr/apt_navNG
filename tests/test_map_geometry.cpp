@@ -69,6 +69,12 @@ TEST_CASE("classification of surfaces and line types", "[map]")
     CHECK(classifyLine(6) == LineClass::OtherHold);
     CHECK(classifyLine(22) == LineClass::White);
     CHECK(classifyLine(2) == LineClass::Other);
+
+    CHECK(lineWidthMetres(1) == Approx(0.19f));
+    CHECK(lineWidthMetres(51) == Approx(0.19f)); // border not counted
+    CHECK(lineWidthMetres(19) == Approx(1.09f));
+    CHECK(lineWidthMetres(62) == Approx(1.78f));
+    CHECK(lineWidthMetres(999) == Approx(0.3f));
 }
 
 TEST_CASE("geometry: pavement with a hole is triangulated", "[map]")
@@ -148,10 +154,33 @@ TEST_CASE("geometry: painted lines split by line type, gaps without type", "[map
     REQUIRE(g.lines.size() == 3);
     CHECK(g.lines[0].cls == LineClass::Centreline);
     CHECK(g.lines[0].points.size() == 3);
+    CHECK(g.lines[0].widthM == Approx(lineWidthMetres(1)));
     CHECK(g.lines[1].cls == LineClass::RunwayHold);
+    CHECK(g.lines[1].widthM == Approx(lineWidthMetres(4)));
     CHECK(g.lines[1].points.size() == 2);
     CHECK(g.lines[2].cls == LineClass::Centreline);
     CHECK(g.lines[2].points.front().x == Approx(40).epsilon(1e-4));
+}
+
+TEST_CASE("geometry: same line class with different widths is split", "[map]")
+{
+    char text[512];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGEO Geo\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "120\n"
+                  "111 0 0 3\n"          // double taxi edge 0->1
+                  "111 0 %.9f 19\n"      // taxi hatch 1->2 (also class Edge)
+                  "115 0 %.9f\n"
+                  "99\n",
+                  10 * kM, 20 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.lines.size() == 2);
+    CHECK(g.lines[0].cls == LineClass::Edge);
+    CHECK(g.lines[1].cls == LineClass::Edge);
+    CHECK(g.lines[0].widthM == Approx(0.42f));
+    CHECK(g.lines[1].widthM == Approx(1.09f));
 }
 
 TEST_CASE("geometry: taxi network and taxiway labels", "[map]")

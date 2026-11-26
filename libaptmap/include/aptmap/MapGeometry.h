@@ -22,6 +22,10 @@ SurfaceClass classifySurface(int surfaceCode);
 // Painted line categories (apt.dat line type codes collapsed for a map).
 enum class LineClass { Centreline, Edge, RunwayHold, OtherHold, White, Other };
 LineClass classifyLine(int lineType);
+// Painted width in metres of an apt.dat line type, as X-Plane draws it. For
+// the black-bordered variants (51..92) the coloured part only: the border is
+// not drawn on the map. Unknown types: 0.3 m.
+float lineWidthMetres(int lineType);
 
 struct Bounds {
     Vec2 min{1e30f, 1e30f};
@@ -52,6 +56,7 @@ struct AreaShape {
 
 struct LineShape {
     LineClass         cls = LineClass::Other;
+    float             widthM = 0.3f;          // painted width (lineWidthMetres)
     std::vector<Vec2> points;                 // polyline; closed rings repeat the first point
     Bounds            bounds;
 };

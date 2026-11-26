@@ -51,6 +51,36 @@ LineClass classifyLine(int t)
     }
 }
 
+float lineWidthMetres(int t)
+{
+    // Width of the painted texture span in X-Plane 12's line definitions,
+    // Resources/default scenery/sim objects/apt_lines/<type>_*.lin:
+    // (S_OFFSET right - left) / TEX_WIDTH * SCALE (horizontal). Rounded to cm.
+    if (t >= 51 && t <= 92) {
+        t -= 50; // black-bordered variant: same coloured line as the base type
+    }
+    switch (t) {
+    case 1:  case 2:  case 8:    return 0.19f; // single taxi, dashed, parking
+    case 3:  case 5:  case 9:    return 0.42f; // double taxi, single hold, double parking
+    case 4:                      return 0.89f; // runway hold (double)
+    case 6:                      return 0.75f; // ILS hold
+    case 7:                      return 0.47f; // ILS critical centreline
+    case 10:                     return 0.31f; // single taxi wide
+    case 11:                     return 0.78f; // ILS critical centreline wide
+    case 12:                     return 1.78f; // runway hold wide
+    case 13:                     return 0.84f; // other hold wide
+    case 14:                     return 1.50f; // ILS hold wide
+    case 19:                     return 1.09f; // taxi hatch
+    case 20: case 22: case 23:   return 0.19f; // roadway edge / dashed
+    case 21:                     return 0.44f; // roadway edge zipper
+    case 24: case 25:            return 0.31f; // roadway wide
+    case 30: case 31:            return 0.19f; // red
+    case 32:                     return 0.31f; // red wide
+    case 40: case 41: case 42:   return 0.19f; // orange, blue, green
+    default:                     return 0.3f;
+    }
+}
+
 void Bounds::add(Vec2 p)
 {
     min.x = std::min(min.x, p.x);
@@ -154,12 +184,14 @@ struct Builder {
                 continue;
             }
             const LineClass cls = classifyLine(a.lineType);
+            const float widthM = lineWidthMetres(a.lineType);
             const auto pts = flatten(Path{{a, b}, false});
-            if (open && cur.cls == cls) {
+            if (open && cur.cls == cls && cur.widthM == widthM) {
                 cur.points.insert(cur.points.end(), pts.begin() + 1, pts.end());
             } else {
                 flush();
                 cur.cls = cls;
+                cur.widthM = widthM;
                 cur.points = pts;
                 open = true;
             }

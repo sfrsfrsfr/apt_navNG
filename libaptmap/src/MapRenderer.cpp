@@ -322,8 +322,13 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             if (!view.intersects(l.bounds)) {
                 continue;
             }
+            // Real painted width, with a floor so lines stay visible zoomed out:
+            // wide lines (taxi hatch) keep up to 2 px there, holds 1.5 m / 1.5 px
+            // (exaggerated: they matter more than their paint width suggests).
             const bool hold = l.cls == LineClass::RunwayHold || l.cls == LineClass::OtherHold;
-            polyline(dl, buf, l.points, x, lineColour(l.cls, st), hold ? px(1.5f, 1.5f, 4.0f) : px(0.3f, 1.0f, 2.5f));
+            const float minPx = hold ? 1.5f : 1.0f + std::clamp((l.widthM - 0.2f) / 0.9f, 0.0f, 1.0f);
+            const float metres = hold ? std::max(l.widthM, 1.5f) : l.widthM;
+            polyline(dl, buf, l.points, x, lineColour(l.cls, st), px(metres, minPx, 8.0f));
         }
     }
 
