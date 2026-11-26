@@ -98,6 +98,7 @@ void ViewerApp::loadAirport(const aptdat::IndexedAirport &entry)
     geometry_ = aptmap::buildMapGeometry(*apt);
     airport_ = std::move(apt);
     fitPending_ = true;
+    drawMs_ = 0.0; // new airport: start the average afresh
 }
 
 void ViewerApp::updateSearch()
@@ -243,8 +244,10 @@ void ViewerApp::drawSidePanel(float width)
         if (ImGui::Button("North up (N)")) {
             camera_.headingUpDeg = 0.0;
         }
-        ImGui::TextDisabled("%.2f m/px, %d labels (%d hidden), %.0f fps", camera_.metresPerPixel,
-                            drawStats_.labelsDrawn, drawStats_.labelsHidden, ImGui::GetIO().Framerate);
+        // Map draw time (CPU, per frame). The viewer only redraws on input, so
+        // a frame rate would say nothing about performance.
+        ImGui::TextDisabled("%.2f m/px, %d labels (%d hidden), map %.2f ms", camera_.metresPerPixel,
+                            drawStats_.labelsDrawn, drawStats_.labelsHidden, drawMs_);
         ImGui::TextDisabled("Drag: pan  Wheel: zoom  Right-drag: rotate");
     }
 
@@ -304,7 +307,11 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
         return;
     }
     handleMapInput(origin, size);
+    const auto t0 = std::chrono::steady_clock::now();
     drawStats_ = aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_);
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    // Smoothed so the number is readable; the first frame of an airport sets it directly
+    drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
     aptmap::drawScaleBar(dl, camera_, origin, size, style_);
     if (!hoverText_.empty()) {
         const ImVec2 ts = ImGui::CalcTextSize(hoverText_.c_str());

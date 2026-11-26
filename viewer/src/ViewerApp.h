@@ -69,6 +69,7 @@ private:
     aptmap::MapLayers              layers_;
     aptmap::MapStyle               style_ = aptmap::MapStyle::dark();
     aptmap::DrawStats              drawStats_;
+    double                         drawMs_ = 0.0;   // smoothed aptmap::drawMap time
     bool                           fitPending_ = false;
     bool                           initialAirportDone_ = false;
     std::string                    error_;
