@@ -227,7 +227,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
 
     const ImVec2 vmax{origin.x + size.x, origin.y + size.y};
     dl.PushClipRect(origin, vmax, true);
-    dl.AddRectFilled(origin, vmax, st.background);
+    dl.AddRectFilled(origin, vmax, st.background, st.cornerRadius);
 
     const Xform x(cam, origin, size);
     const auto mpp = static_cast<float>(cam.metresPerPixel);

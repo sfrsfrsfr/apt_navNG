@@ -2,6 +2,8 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+
 namespace aptnav {
 
 MapWindow::MapWindow(const WindowParams &params, const Settings &settings)
@@ -20,8 +22,11 @@ void MapWindow::buildUi()
     ImDrawList &dl = *ImGui::GetBackgroundDrawList();
     const ImVec2 size = ImGui::GetIO().DisplaySize;
     aircraft_ = aircraftSource_ ? aircraftSource_() : std::nullopt; // current position every frame
-    const aptmap::MapStyle style =
+    aptmap::MapStyle style =
         aptmap::MapStyle::overlay().withOpacity(settings_.backgroundOpacity, settings_.surfaceOpacity);
+    const auto radius = static_cast<float>(settings_.cornerRadius);
+    style.cornerRadius = radius;
+    setCornerRadius(radius); // clips everything below to the rounded window
 
     auto centredText = [&](const std::string &text) {
         const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
@@ -33,7 +38,7 @@ void MapWindow::buildUi()
     };
 
     if (!geometry_) {
-        dl.AddRectFilled({0, 0}, size, style.background);
+        dl.AddRectFilled({0, 0}, size, style.background, radius);
         centredText(message_.empty() ? "No airport" : message_);
         return;
     }
@@ -67,9 +72,11 @@ void MapWindow::buildUi()
 
     // Airport name in the top-left corner
     if (!title_.empty()) {
-        const float pad = ImGui::GetFontSize() * 0.35f;
+        // Text far enough from the corner to stay clear of its rounding
+        const float pad = std::max(ImGui::GetFontSize() * 0.35f, radius * 0.3f);
         const ImVec2 ts = ImGui::CalcTextSize(title_.c_str());
-        dl.AddRectFilled({0, 0}, {ts.x + 2 * pad, ts.y + 2 * pad}, style.labelBackground);
+        dl.AddRectFilled({0, 0}, {ts.x + 2 * pad, ts.y + 2 * pad}, style.labelBackground, radius,
+                         ImDrawFlags_RoundCornersTopLeft);
         dl.AddText({pad, pad}, style.runwayLabelText, title_.c_str());
     }
     if (!message_.empty()) {

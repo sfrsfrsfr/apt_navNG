@@ -99,6 +99,8 @@ void SettingsWindow::buildUi()
         lockedRatio_ = 0.0; // re-captured from the current size
         changed = true;
     }
+    label("Corner radius");
+    changed |= ImGui::DragInt("##radius", &s.cornerRadius, 0.5f, 0, 100, "%d px", ImGuiSliderFlags_AlwaysClamp);
 
     ImGui::SeparatorText("Transparency");
     // Shown as transparency (0 % = solid); stored as opacity

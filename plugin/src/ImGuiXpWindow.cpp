@@ -13,6 +13,7 @@
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 
 namespace aptnav {
 
@@ -314,11 +315,23 @@ void ImGuiXpWindow::render(ImDrawData *data, int left, int top)
     glTranslatef(static_cast<GLfloat>(left), static_cast<GLfloat>(top), 0.0f);
     glScalef(1.0f, -1.0f, 1.0f);
 
+    const auto fl = static_cast<float>(left), ft = static_cast<float>(top);
+    // Window-local rectangle (ImGui coordinates, y down) -> glScissor in pixels
+    auto scissor = [&](float x0, float y0, float x1, float y1) {
+        const ImVec2 p0 = toPixel(fl + x0, ft - y1);
+        const ImVec2 p1 = toPixel(fl + x1, ft - y0);
+        glScissor(static_cast<GLint>(std::floor(std::min(p0.x, p1.x))),
+                  static_cast<GLint>(std::floor(std::min(p0.y, p1.y))),
+                  static_cast<GLsizei>(std::ceil(std::abs(p1.x - p0.x))),
+                  static_cast<GLsizei>(std::ceil(std::abs(p1.y - p0.y))));
+    };
+
     glEnableClientState(GL_VERTEX_ARRAY);
+    scissor(0, 0, data->DisplaySize.x, data->DisplaySize.y);
+    const bool masked = beginCornerMask(data->DisplaySize.x, data->DisplaySize.y);
     glEnableClientState(GL_TEXTURE_COORD_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
 
-    const auto fl = static_cast<float>(left), ft = static_cast<float>(top);
     for (const ImDrawList *list : data->CmdLists) {
         const ImDrawVert *vtx = list->VtxBuffer.Data;
         const ImDrawIdx *idx = list->IdxBuffer.Data;
@@ -332,14 +345,7 @@ void ImGuiXpWindow::render(ImDrawData *data, int left, int top)
             if (cmd.ClipRect.z <= cmd.ClipRect.x || cmd.ClipRect.w <= cmd.ClipRect.y) {
                 continue;
             }
-            // Clip rect: window-local (y down) -> global boxels -> pixels
-            const ImVec2 p0 = toPixel(fl + cmd.ClipRect.x, ft - cmd.ClipRect.w);
-            const ImVec2 p1 = toPixel(fl + cmd.ClipRect.z, ft - cmd.ClipRect.y);
-            const auto sx = static_cast<GLint>(std::floor(std::min(p0.x, p1.x)));
-            const auto sy = static_cast<GLint>(std::floor(std::min(p0.y, p1.y)));
-            const auto sw = static_cast<GLsizei>(std::ceil(std::abs(p1.x - p0.x)));
-            const auto sh = static_cast<GLsizei>(std::ceil(std::abs(p1.y - p0.y)));
-            glScissor(sx, sy, sw, sh);
+            scissor(cmd.ClipRect.x, cmd.ClipRect.y, cmd.ClipRect.z, cmd.ClipRect.w);
 
             const ImDrawVert *v = vtx + cmd.VtxOffset;
             glVertexPointer(2, GL_FLOAT, sizeof(ImDrawVert), reinterpret_cast<const char *>(v) + offsetof(ImDrawVert, pos));
@@ -352,6 +358,9 @@ void ImGuiXpWindow::render(ImDrawData *data, int left, int top)
         }
     }
 
+    if (masked) {
+        endCornerMask();
+    }
     glDisableClientState(GL_COLOR_ARRAY);
     glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     glDisableClientState(GL_VERTEX_ARRAY);
@@ -365,6 +374,91 @@ void ImGuiXpWindow::render(ImDrawData *data, int left, int top)
     glScissor(oldScissor[0], oldScissor[1], oldScissor[2], oldScissor[3]);
     if (!scissorWasOn) {
         glDisable(GL_SCISSOR_TEST);
+    }
+}
+
+// --- rounded corners ---------------------------------------------------------
+
+// Called with the window's matrices set (ImGui coordinates, y down), the
+// scissor on the whole window and only GL_VERTEX_ARRAY enabled.
+bool ImGuiXpWindow::beginCornerMask(float width, float height)
+{
+    const float r = std::min({cornerRadius_, width * 0.5f, height * 0.5f});
+    if (r < 0.5f) {
+        return false;
+    }
+    GLint bits = 0;
+    glGetIntegerv(GL_STENCIL_BITS, &bits);
+    if (bits <= 0) {
+        if (!noStencilLogged_) {
+            noStencilLogged_ = true;
+            XPLMDebugString("[AptNavNG] no stencil buffer: window corners are not clipped\n");
+        }
+        return false;
+    }
+
+    StencilState &s = savedStencil_;
+    s.enabled = glIsEnabled(GL_STENCIL_TEST);
+    glGetBooleanv(GL_COLOR_WRITEMASK, s.colorMask);
+    glGetIntegerv(GL_STENCIL_FUNC, &s.func);
+    glGetIntegerv(GL_STENCIL_REF, &s.ref);
+    glGetIntegerv(GL_STENCIL_VALUE_MASK, &s.valueMask);
+    glGetIntegerv(GL_STENCIL_FAIL, &s.fail);
+    glGetIntegerv(GL_STENCIL_PASS_DEPTH_FAIL, &s.zFail);
+    glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS, &s.zPass);
+    glGetIntegerv(GL_STENCIL_WRITEMASK, &s.writeMask);
+    glGetIntegerv(GL_STENCIL_CLEAR_VALUE, &s.clear);
+
+    // Clear the stencil inside the window (the scissor limits the clear)
+    glStencilMask(0xFF);
+    glClearStencil(0);
+    glClear(GL_STENCIL_BUFFER_BIT);
+
+    // Rounded rectangle as a triangle fan around the centre -> stencil 1
+    constexpr int kMaxPoints = 4 * 25 + 2;
+    GLfloat pts[2 * kMaxPoints];
+    int n = 0;
+    auto add = [&](float x, float y) {
+        pts[2 * n] = x;
+        pts[2 * n + 1] = y;
+        ++n;
+    };
+    add(width * 0.5f, height * 0.5f);
+    const int seg = std::clamp(static_cast<int>(r / 2.0f), 4, 24);
+    const float cx[] = {r, width - r, width - r, r}, cy[] = {r, r, height - r, height - r};
+    for (int c = 0; c < 4; ++c) {               // top-left, top-right, bottom-right, bottom-left
+        const float a0 = std::numbers::pi_v<float> * (1.0f + 0.5f * static_cast<float>(c));
+        for (int i = 0; i <= seg; ++i) {
+            const float a = a0 + std::numbers::pi_v<float> * 0.5f * static_cast<float>(i) / static_cast<float>(seg);
+            add(cx[c] + r * std::cos(a), cy[c] + r * std::sin(a));
+        }
+    }
+    add(pts[2], pts[3]);                        // close the fan
+
+    glEnable(GL_STENCIL_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glStencilFunc(GL_ALWAYS, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+    glVertexPointer(2, GL_FLOAT, 0, pts);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, n);
+
+    // Draw the frame only where the stencil is 1, leave the stencil alone
+    glColorMask(s.colorMask[0], s.colorMask[1], s.colorMask[2], s.colorMask[3]);
+    glStencilFunc(GL_EQUAL, 1, 0xFF);
+    glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+    glStencilMask(0);
+    return true;
+}
+
+void ImGuiXpWindow::endCornerMask()
+{
+    const StencilState &s = savedStencil_;
+    glStencilFunc(static_cast<GLenum>(s.func), s.ref, static_cast<GLuint>(s.valueMask));
+    glStencilOp(static_cast<GLenum>(s.fail), static_cast<GLenum>(s.zFail), static_cast<GLenum>(s.zPass));
+    glStencilMask(static_cast<GLuint>(s.writeMask));
+    glClearStencil(s.clear);
+    if (!s.enabled) {
+        glDisable(GL_STENCIL_TEST);
     }
 }
 

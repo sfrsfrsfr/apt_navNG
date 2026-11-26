@@ -26,6 +26,7 @@ struct Settings {
     int windowTop = 80;
     int moveStep = 100;    // per move command
     int snapMargin = 20;   // distance to the screen edge for snap commands
+    int cornerRadius = 12; // map window corners in px, 0 = square
     bool keepAspectRatio = true; // width/height edits keep the current ratio
 
     // Appearance (0..1, 1 = solid). The settings window shows these as

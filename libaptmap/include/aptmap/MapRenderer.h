@@ -25,6 +25,7 @@ struct MapStyle {
     ImU32 traffic, trafficShade, trafficOutline;     // other aircraft, same symbol
     ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
     ImU32 compassNorth, compassNorthShade, compassSouth;  // north indicator needle
+    float cornerRadius = 0.0f;  // background rounding in px (clipping the map to it is up to the caller)
 
     static MapStyle dark();     // desktop viewer
     static MapStyle overlay();  // in-sim window: opaque black background, opaque surfaces and labels

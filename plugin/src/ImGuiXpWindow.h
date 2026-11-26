@@ -37,6 +37,9 @@ public:
     void setGeometry(int left, int top, int right, int bottom);
     void getGeometry(int &left, int &top, int &right, int &bottom) const;
     XPLMWindowID id() const { return window_; }
+    // Round the window: everything drawn is clipped to a rounded rectangle
+    // (stencil mask) with this radius in px; 0 = square.
+    void setCornerRadius(float radius) { cornerRadius_ = radius; }
 
 protected:
     // Builds the ImGui frame; the window's ImGui context is current and the
@@ -54,11 +57,21 @@ private:
     void draw();
     int mouseButton(int x, int y, XPLMMouseStatus status, int button);
     void render(ImDrawData *data, int left, int top);
+    // Stencil mask for the rounded corners: false (nothing changed) when the
+    // radius is 0 or the framebuffer has no stencil bits.
+    bool beginCornerMask(float width, float height);
+    void endCornerMask();
 
     XPLMWindowID  window_ = nullptr;
     ImGuiContext *ctx_ = nullptr;
     bool          input_ = false;
     float         lastTime_ = 0.0f;
+    float         cornerRadius_ = 0.0f;
+    bool          noStencilLogged_ = false;
+    struct StencilState {          // GL state changed by the corner mask (GLboolean / GLint)
+        unsigned char enabled = 0, colorMask[4]{};
+        int           func = 0, ref = 0, valueMask = 0, fail = 0, zFail = 0, zPass = 0, writeMask = 0, clear = 0;
+    } savedStencil_;
 };
 
 } // namespace aptnav

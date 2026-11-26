@@ -25,6 +25,7 @@
 #include <dlfcn.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -594,6 +595,22 @@ int main(int argc, char **argv)
     drawFrame(win);
     drawFrame(win); // second frame: font texture uploaded on the first
     screenshot(win, g_work + "/1_map.ppm");
+
+    // Rounded corners (default radius 12 px): the corner pixel shows the sky,
+    // the middle of the left edge the map; the stencil state is restored.
+    {
+        int w, h;
+        const auto px = readPixels(win, w, h);
+        auto at = [&](int x, int y) {
+            const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 3;
+            return std::array<int, 3>{px[i], px[i + 1], px[i + 2]};
+        };
+        const Window &m = *mapWindow();
+        const auto outside = at(m.r + 5, (m.t + m.b) / 2);
+        expect(at(m.l + 1, m.b + 1) == outside && at(m.r - 2, m.t - 2) == outside, "window corners are rounded (clipped)");
+        expect(at(m.l + 1, (m.t + m.b) / 2) != outside, "window edge between the corners is drawn");
+        expect(glIsEnabled(GL_STENCIL_TEST) == GL_FALSE, "stencil test switched off again after drawing");
+    }
 
     // The aircraft must move on the map every frame, without waiting for the
     // once-per-second flight loop (no runLoops() between the two frames).
