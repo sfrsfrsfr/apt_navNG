@@ -2,8 +2,8 @@
 # The executable exports stub XPLM functions (ENABLE_EXPORTS) which the
 # dlopen'ed .xpl resolves at load time, like it does against X-Plane.
 #
-#   build/debug/tests/xplm_harness/xplm-harness \
-#       build/debug/AptNavNG/lin_x64/AptNavNG.xpl "$HOME/X-Plane 12" /tmp/aptnav-harness 48.3537 11.7861 80
+#   build/debug/tests/xplm_harness/xplm-harness [--preview FILE.png] \
+#       build/debug/AptNavNG/lin_x64/AptNavNG.xpl "$HOME/X-Plane 12" /tmp/aptnav-harness [48.3537 11.7861 80]
 
 set(OpenGL_GL_PREFERENCE LEGACY)
 find_package(OpenGL REQUIRED)

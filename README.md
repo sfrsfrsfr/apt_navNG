@@ -84,6 +84,16 @@ build/debug/tests/xplm_harness/xplm-harness build/debug/AptNavNG/lin_x64/AptNavN
     "$HOME/X-Plane 12" /tmp/aptnav-harness 48.3537 11.7861 80
 ```
 
+The last three arguments (aircraft latitude, longitude, heading) are optional;
+the default is EDDM.
+
+Preview of the settings window (default settings) as a PNG, no tests run:
+
+```bash
+build/debug/tests/xplm_harness/xplm-harness --preview /tmp/aptnav-settings.png \
+    build/release/AptNavNG/lin_x64/AptNavNG.xpl "$HOME/X-Plane 12" /tmp/aptnav-harness
+```
+
 ## aptnav-viewer
 
 Desktop map viewer for developing the map without starting X-Plane.

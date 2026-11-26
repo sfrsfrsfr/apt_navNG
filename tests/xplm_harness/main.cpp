@@ -2,11 +2,16 @@
 // XPLM functions it imports (on top of a real OpenGL compatibility context)
 // and runs a scripted session, saving screenshots. Linux only.
 //
-//   xplm-harness <plugin.xpl> <X-Plane root> <work dir> <lat> <lon> <heading>
+//   xplm-harness [--preview FILE.png] <plugin.xpl> <X-Plane root> <work dir> [<lat> <lon> <heading>]
 //
-// It checks: start/enable, background indexing, airport detection, map
-// rendering, move/snap commands, settings window, auto-close when airborne
-// out of range, settings saved on stop.
+// Test mode (default) checks: start/enable, background indexing, airport
+// detection, map rendering, move/snap commands, settings window, auto-close
+// when airborne out of range, settings saved on stop.
+//
+// --preview FILE.png: only opens the settings window (default settings) and
+// saves it as a PNG, then exits.
+//
+// The aircraft position defaults to EDDM (48.3537 11.7861, heading 80).
 
 #include <XPLMDataAccess.h>
 #include <XPLMDisplay.h>
@@ -19,7 +24,9 @@
 #include <GLFW/glfw3.h>
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -332,6 +339,109 @@ std::size_t differingPixels(const std::vector<unsigned char> &a, const std::vect
     return n;
 }
 
+// Minimal PNG writer: 8-bit RGB, zlib "stored" (uncompressed) blocks, so no
+// compression library is needed. `rgb` is top row first.
+bool writePng(const std::string &file, int w, int h, const std::vector<unsigned char> &rgb)
+{
+    static std::uint32_t crcTable[256];
+    static bool tableReady = false;
+    if (!tableReady) {
+        for (std::uint32_t n = 0; n < 256; ++n) {
+            std::uint32_t c = n;
+            for (int k = 0; k < 8; ++k) {
+                c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            }
+            crcTable[n] = c;
+        }
+        tableReady = true;
+    }
+    auto be32 = [](std::vector<unsigned char> &v, std::uint32_t x) {
+        for (int s = 24; s >= 0; s -= 8) {
+            v.push_back(static_cast<unsigned char>(x >> s));
+        }
+    };
+    std::ofstream out(file, std::ios::binary);
+    if (!out) {
+        return false;
+    }
+    auto chunk = [&](const char *type, const std::vector<unsigned char> &data) {
+        std::vector<unsigned char> buf;
+        be32(buf, static_cast<std::uint32_t>(data.size()));
+        buf.insert(buf.end(), type, type + 4);
+        buf.insert(buf.end(), data.begin(), data.end());
+        std::uint32_t crc = 0xFFFFFFFFu;
+        for (std::size_t i = 4; i < buf.size(); ++i) {
+            crc = crcTable[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
+        }
+        be32(buf, crc ^ 0xFFFFFFFFu);
+        out.write(reinterpret_cast<const char *>(buf.data()), static_cast<std::streamsize>(buf.size()));
+    };
+
+    out.write("\x89PNG\r\n\x1a\n", 8);
+    std::vector<unsigned char> ihdr;
+    be32(ihdr, static_cast<std::uint32_t>(w));
+    be32(ihdr, static_cast<std::uint32_t>(h));
+    ihdr.insert(ihdr.end(), {8, 2, 0, 0, 0}); // 8 bit, RGB, deflate, no filter, no interlace
+    chunk("IHDR", ihdr);
+
+    // Raw scanlines with filter byte 0
+    std::vector<unsigned char> raw;
+    const auto row = static_cast<std::size_t>(w) * 3;
+    raw.reserve((row + 1) * static_cast<std::size_t>(h));
+    for (int y = 0; y < h; ++y) {
+        raw.push_back(0);
+        const auto *p = rgb.data() + static_cast<std::size_t>(y) * row;
+        raw.insert(raw.end(), p, p + row);
+    }
+    // zlib stream of stored blocks + Adler-32
+    std::vector<unsigned char> z{0x78, 0x01};
+    for (std::size_t pos = 0; pos < raw.size() || raw.empty();) {
+        const std::size_t n = std::min<std::size_t>(65535, raw.size() - pos);
+        const bool last = pos + n == raw.size();
+        z.push_back(last ? 1 : 0);
+        z.push_back(static_cast<unsigned char>(n & 0xFF));
+        z.push_back(static_cast<unsigned char>(n >> 8));
+        z.push_back(static_cast<unsigned char>(~n & 0xFF));
+        z.push_back(static_cast<unsigned char>((~n >> 8) & 0xFF));
+        z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(pos),
+                 raw.begin() + static_cast<std::ptrdiff_t>(pos + n));
+        pos += n;
+        if (last) {
+            break;
+        }
+    }
+    std::uint32_t a = 1, b = 0;
+    for (unsigned char c : raw) {
+        a = (a + c) % 65521;
+        b = (b + a) % 65521;
+    }
+    be32(z, (b << 16) | a);
+    chunk("IDAT", z);
+    chunk("IEND", {});
+    return static_cast<bool>(out);
+}
+
+// Saves the given X-Plane window (global boxel geometry = harness pixels) as PNG.
+bool saveWindowPng(GLFWwindow *win, const Window &w, const std::string &file)
+{
+    int fw, fh;
+    const auto px = readPixels(win, fw, fh); // bottom row first
+    const int x0 = std::max(0, w.l), x1 = std::min(fw, w.r);
+    const int y0 = std::max(0, w.b), y1 = std::min(fh, w.t);
+    if (x1 <= x0 || y1 <= y0) {
+        return false;
+    }
+    const int cw = x1 - x0, ch = y1 - y0;
+    std::vector<unsigned char> out(static_cast<std::size_t>(cw) * static_cast<std::size_t>(ch) * 3);
+    for (int y = 0; y < ch; ++y) {
+        const int srcRow = y1 - 1 - y; // top row of the window first
+        std::memcpy(out.data() + static_cast<std::size_t>(y) * static_cast<std::size_t>(cw) * 3,
+                    px.data() + (static_cast<std::size_t>(srcRow) * static_cast<std::size_t>(fw) + static_cast<std::size_t>(x0)) * 3,
+                    static_cast<std::size_t>(cw) * 3);
+    }
+    return writePng(file, cw, ch, out);
+}
+
 bool screenshot(GLFWwindow *win, const std::string &file)
 {
     int w, h;
@@ -361,17 +471,29 @@ void expect(bool ok, const std::string &what)
 
 int main(int argc, char **argv)
 {
-    if (argc < 7) {
-        std::fprintf(stderr, "usage: %s <plugin.xpl> <X-Plane root> <work dir> <lat> <lon> <heading>\n", argv[0]);
+    std::string preview;
+    std::vector<std::string> pos;
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--preview") == 0 && i + 1 < argc) {
+            preview = argv[++i];
+        } else {
+            pos.emplace_back(argv[i]);
+        }
+    }
+    if (pos.size() != 3 && pos.size() != 6) {
+        std::fprintf(stderr,
+                     "usage: %s [--preview FILE.png] <plugin.xpl> <X-Plane root> <work dir> [<lat> <lon> <heading>]\n",
+                     argv[0]);
         return 2;
     }
-    g_root = argv[2];
-    g_work = argv[3];
+    const std::string pluginPath = pos[0];
+    g_root = pos[1];
+    g_work = pos[2];
     fs::create_directories(g_work);
-    fs::remove(fs::path(g_work) / "AptNavNG.ini");
-    ref("sim/flightmodel/position/latitude").value = std::atof(argv[4]);
-    ref("sim/flightmodel/position/longitude").value = std::atof(argv[5]);
-    ref("sim/flightmodel/position/true_psi").value = std::atof(argv[6]);
+    fs::remove(fs::path(g_work) / "AptNavNG.ini"); // always start from default settings
+    ref("sim/flightmodel/position/latitude").value = pos.size() == 6 ? std::atof(pos[3].c_str()) : 48.3537;
+    ref("sim/flightmodel/position/longitude").value = pos.size() == 6 ? std::atof(pos[4].c_str()) : 11.7861;
+    ref("sim/flightmodel/position/true_psi").value = pos.size() == 6 ? std::atof(pos[5].c_str()) : 80.0;
     ref("sim/flightmodel/failures/onground_any").value = 1;
 
     if (!glfwInit()) {
@@ -384,7 +506,7 @@ int main(int argc, char **argv)
     }
     glfwMakeContextCurrent(win);
 
-    void *lib = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    void *lib = dlopen(pluginPath.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
         std::fprintf(stderr, "dlopen: %s\n", dlerror());
         return 1;
@@ -401,6 +523,25 @@ int main(int argc, char **argv)
     const int started = start(name, sig, desc);
     expect(started == 1, std::string("XPluginStart (") + name + ", " + sig + ")");
     expect(enable() == 1, "XPluginEnable");
+
+    if (!preview.empty()) {
+        // Preview mode: settings window only, with default settings
+        bool ok = g_windows.size() == 2;
+        if (ok) {
+            press("aptnavng/settings");
+            drawFrame(win);
+            drawFrame(win); // the font texture is uploaded during the first frame
+            ok = g_windows[1]->visible && saveWindowPng(win, *g_windows[1], preview);
+        }
+        std::printf("%s %s\n", ok ? "preview written:" : "preview FAILED:", preview.c_str());
+        disable();
+        stop();
+        dlclose(lib);
+        glfwDestroyWindow(win);
+        glfwTerminate();
+        return ok ? 0 : 1;
+    }
+
     expect(g_windows.size() == 2, "two windows created (map, settings)");
     expect(g_cmds.size() == 15, "15 commands created (" + std::to_string(g_cmds.size()) + ")");
     expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
