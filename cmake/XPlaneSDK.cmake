@@ -46,7 +46,9 @@ foreach(_lvl 200 210 300 301 302 303 400 410 420 430)
 endforeach()
 
 if(WIN32)
-    set(_xp_platform IBM=1 APL=0 LIN=0)
+    # XPLMDefs.h includes <windows.h>: without NOMINMAX its min/max macros
+    # break std::min / std::max in every file that includes an SDK header first
+    set(_xp_platform IBM=1 APL=0 LIN=0 NOMINMAX WIN32_LEAN_AND_MEAN)
 elseif(APPLE)
     set(_xp_platform IBM=0 APL=1 LIN=0)
 else()
