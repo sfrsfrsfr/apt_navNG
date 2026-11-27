@@ -160,12 +160,18 @@ void ViewerApp::frame()
 
     const ImVec2 mapOrigin{vp->WorkPos.x + panelWidth, vp->WorkPos.y};
     const ImVec2 mapSize{vp->WorkSize.x - panelWidth, vp->WorkSize.y};
-    if (fitPending_ && mapSize.x > 0 && mapSize.y > 0) {
+    // Fit on airport load / F, and again whenever the map area resizes as
+    // long as the user has not zoomed or panned since (rotation keeps it)
+    const bool resized = mapSize.x != fittedSize_.x || mapSize.y != fittedSize_.y;
+    if ((fitPending_ || (autoFit_ && resized)) && airport_ && mapSize.x > 0 && mapSize.y > 0) {
         camera_.fit(geometry_.bounds, toVec(mapSize));
+        autoFit_ = true;
         if (options_.metresPerPixel > 0.0) {
             camera_.metresPerPixel = options_.metresPerPixel;
             options_.metresPerPixel = 0.0; // only for the first airport
+            autoFit_ = false;              // an explicit zoom
         }
+        fittedSize_ = mapSize;
         fitPending_ = false;
     }
 
@@ -363,9 +369,11 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
     if (inside && !io.WantCaptureMouse) {
         if (io.MouseWheel != 0.0f) {
             camera_.zoomAt(mouse, std::pow(1.25, io.MouseWheel), vsize);
+            autoFit_ = false;
         }
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f)) {
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f) && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
             camera_.pan(toVec(io.MouseDelta));
+            autoFit_ = false;
         }
         if (ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0f)) {
             camera_.rotate(io.MouseDelta.x * 0.3);
@@ -389,15 +397,21 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Equal) || ImGui::IsKeyPressed(ImGuiKey_KeypadAdd)) {
             camera_.zoomAt(centre, 1.25, vsize);
+            autoFit_ = false;
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Minus) || ImGui::IsKeyPressed(ImGuiKey_KeypadSubtract)) {
             camera_.zoomAt(centre, 0.8, vsize);
+            autoFit_ = false;
         }
         const float step = ImGui::GetFontSize() * 3.0f;
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) camera_.pan({step, 0});
-        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) camera_.pan({-step, 0});
-        if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) camera_.pan({0, step});
-        if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) camera_.pan({0, -step});
+        const aptmap::Vec2 pans[] = {{step, 0}, {-step, 0}, {0, step}, {0, -step}};
+        const ImGuiKey keys[] = {ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_UpArrow, ImGuiKey_DownArrow};
+        for (int i = 0; i < 4; ++i) {
+            if (ImGui::IsKeyPressed(keys[i])) {
+                camera_.pan(pans[i]);
+                autoFit_ = false;
+            }
+        }
     }
 }
 

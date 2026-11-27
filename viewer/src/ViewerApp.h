@@ -72,6 +72,8 @@ private:
     aptmap::DrawStats              drawStats_;
     double                         drawMs_ = 0.0;   // smoothed aptmap::drawMap time
     bool                           fitPending_ = false;
+    bool                           autoFit_ = false;     // refit when the map area resizes (until zoom/pan)
+    ImVec2                         fittedSize_{};        // map area size of the last fit
     bool                           initialAirportDone_ = false;
     std::string                    error_;
     std::string                    hoverText_;

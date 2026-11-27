@@ -148,7 +148,8 @@ Search by ICAO or name in the side panel. Mouse: drag to pan, wheel to zoom, rig
 resting on a parking position for 1 s shows its label (as in the plugin). The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;
 just "Global Scenery" for the default airports).
-Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan.
+Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan. The map refits when the window resizes,
+until you zoom or pan (rotating keeps it).
 
 | Option              | Meaning                                                         |
 |---------------------|-----------------------------------------------------------------|
