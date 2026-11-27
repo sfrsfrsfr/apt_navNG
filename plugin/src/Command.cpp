@@ -1,9 +1,5 @@
 #include "Command.h"
 
-#include <XPLMProcessing.h>
-
-#include <memory>
-
 namespace aptnav {
 
 Command::Command(const std::string &name, const std::string &description, Handler handler)
@@ -27,21 +23,6 @@ int Command::callback(XPLMCommandRef, XPLMCommandPhase phase, void *ref)
         self->handler_(phase);
     }
     return 0; // handled: X-Plane does not need to process it further
-}
-
-Command::Handler Command::repeating(std::function<void()> action, float delay, float interval)
-{
-    auto next = std::make_shared<float>(0.0f);
-    return [action = std::move(action), next, delay, interval](XPLMCommandPhase phase) {
-        const float now = XPLMGetElapsedTime();
-        if (phase == xplm_CommandBegin) {
-            action();
-            *next = now + delay;
-        } else if (phase == xplm_CommandContinue && now >= *next) {
-            action();
-            *next = now + interval;
-        }
-    };
 }
 
 } // namespace aptnav

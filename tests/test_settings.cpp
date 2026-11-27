@@ -27,7 +27,6 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.windowHeight = 333;
     s.windowLeft = 7;
     s.windowTop = 1200;
-    s.moveStep = 50;
     s.snapMargin = 0;
     s.enlargeMaxPercent = 65;
     s.keepAspectRatio = false;
@@ -55,7 +54,7 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
                           "unknown_key = 5\n"
                           "window_width = abc\n"
                           "window_height = 12x\n"
-                          "move_step =   250  \r\n"
+                          "snap_margin =   250  \r\n"
                           "heading_up = maybe\n"
                           "layer_lines = off\n"
                           "view_mode = sideways\n"
@@ -64,7 +63,7 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
     const Settings d;
     CHECK(s.windowWidth == d.windowWidth);
     CHECK(s.windowHeight == d.windowHeight);
-    CHECK(s.moveStep == 250);
+    CHECK(s.snapMargin == 250);
     CHECK(s.headingUp == d.headingUp);
     CHECK_FALSE(s.layers.lines);
     CHECK(s.viewMode == d.viewMode);
@@ -74,14 +73,14 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
 TEST_CASE("settings: values are clamped", "[settings]")
 {
     std::istringstream in("window_width = 5\nwindow_height = 99999\nbackground_opacity = 3\n"
-                          "surface_opacity = -1\nmove_step = 0\nfollow_metres_per_pixel = 1000\n"
+                          "surface_opacity = -1\nsnap_margin = -5\nfollow_metres_per_pixel = 1000\n"
                           "enlarge_max_screen = 5\n");
     const Settings s = readSettings(in);
     CHECK(s.windowWidth == 200);
     CHECK(s.windowHeight == 4000);
     CHECK(s.backgroundOpacity == Approx(1.0f));
     CHECK(s.surfaceOpacity == Approx(0.0f));
-    CHECK(s.moveStep == 1);
+    CHECK(s.snapMargin == 0);
     CHECK(s.followMetresPerPixel == Approx(20.0f));
     CHECK(s.enlargeMaxPercent == 30);
 }

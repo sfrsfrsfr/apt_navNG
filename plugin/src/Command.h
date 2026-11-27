@@ -22,10 +22,6 @@ public:
 
     XPLMCommandRef ref() const { return ref_; }
 
-    // Handler helper: runs `action` once on press and then repeatedly while the
-    // command is held (after `delay` seconds, every `interval` seconds).
-    static Handler repeating(std::function<void()> action, float delay = 0.4f, float interval = 0.12f);
-
 private:
     static int callback(XPLMCommandRef, XPLMCommandPhase phase, void *ref);
 

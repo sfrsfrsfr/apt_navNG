@@ -75,8 +75,6 @@ void SettingsWindow::buildUi()
         }
         label("Snap margin");
         changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
-        label("Move step");
-        changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
         // Window size. With "keep aspect ratio" one side follows the other; the
         // ratio is captured when the lock is switched on (or the window opens).
         if (!s.keepAspectRatio || lockedRatio_ <= 0.0) {

@@ -24,7 +24,6 @@ struct Settings {
     int windowHeight = 450;
     int windowLeft = 40;   // offset of the window's top-left corner from the screen's top-left
     int windowTop = 80;
-    int moveStep = 100;    // per move command
     int snapMargin = 20;   // distance to the screen edge for snap commands
     int enlargeMaxPercent = 80; // enlarged map window (toggle_size): at most this share of the screen
     bool keepAspectRatio = true; // width/height edits keep the current ratio

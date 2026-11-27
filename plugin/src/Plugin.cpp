@@ -147,10 +147,6 @@ Plugin::Plugin()
                                        onBegin([this] { setEnlarged(!enlarged_); }));
     const XPLMCommandRef settingsCmd =
         add("settings", "AptNavNG: open/close settings", onBegin([this] { toggleSettings(); }));
-    add("move_left", "AptNavNG: move map window left", Command::repeating([this] { moveWindow(-settings_.moveStep, 0); }));
-    add("move_right", "AptNavNG: move map window right", Command::repeating([this] { moveWindow(settings_.moveStep, 0); }));
-    add("move_up", "AptNavNG: move map window up", Command::repeating([this] { moveWindow(0, settings_.moveStep); }));
-    add("move_down", "AptNavNG: move map window down", Command::repeating([this] { moveWindow(0, -settings_.moveStep); }));
     struct Snap {
         const char  *name;
         const char  *where;
@@ -438,14 +434,6 @@ void Plugin::applyWindowGeometry()
     }
     map_->setGeometry(sb.left + left, sb.top - top, sb.left + left + width, sb.top - top - height);
     map_->setFitAirport(enlarged_);
-}
-
-void Plugin::moveWindow(int dx, int dy)
-{
-    settings_.windowLeft += dx;
-    settings_.windowTop -= dy; // dy > 0 = up; windowTop counts down from the top edge
-    applyWindowGeometry();
-    settingsChanged();
 }
 
 void Plugin::snapWindow(SnapPosition where)

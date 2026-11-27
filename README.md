@@ -85,7 +85,7 @@ the settings window.
 - **Map window**: rounded corners (12 px; the map is clipped to them with a
   stencil mask).
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): auto show
-  after landing, window size, enlarged size max, move step, snap margin, background transparency, surface & label transparency
+  after landing, window size, enlarged size max, snap margin, background transparency, surface & label transparency
   (0 % = solid; stored as `*_opacity` in the file), whole
   airport or follow aircraft (with zoom), heading up, map layers.
 
@@ -96,7 +96,6 @@ Commands (assign keys in X-Plane's keyboard settings):
 | `aptnavng/toggle_map`                     | Show/hide the map                         |
 | `aptnavng/toggle_size`                    | Normal / enlarged map                     |
 | `aptnavng/settings`                       | Open/close the settings window            |
-| `aptnavng/move_left` / `_right` / `_up` / `_down` | Move the map by the step size (repeats while held) |
 | `aptnavng/snap_top_left` / `_top_middle` / `_top_right` | Snap the map to the top edge of the screen |
 | `aptnavng/snap_middle_left` / `_centre` / `_middle_right` | Snap the map to the left edge / centre / right edge |
 | `aptnavng/snap_bottom_left` / `_bottom_middle` / `_bottom_right` | Snap the map to the bottom edge |
@@ -105,7 +104,7 @@ Commands (assign keys in X-Plane's keyboard settings):
 
 `xplm-harness` loads the built `.xpl`, provides the XPLM functions it uses on
 top of a real OpenGL context and runs a scripted session (indexing, airport
-detection, rendering, move/snap commands, enlarged map, settings window (height
+detection, rendering, snap commands, enlarged map, settings window (height
 fitted to the sections opened by simulated clicks), auto-close,
 auto show after landing, settings saved), writing screenshots to the work directory:
 

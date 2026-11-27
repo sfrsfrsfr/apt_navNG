@@ -5,7 +5,7 @@
 //   xplm-harness [--preview FILE.png] <plugin.xpl> <X-Plane root> <work dir> [<lat> <lon> <heading>]
 //
 // Test mode (default) checks: start/enable, background indexing, airport
-// detection, map rendering, move/snap commands, settings window (height fits
+// detection, map rendering, snap commands, settings window (height fits
 // the content as sections open and close), auto-close
 // when airborne out of range, auto show after landing, settings saved on stop.
 //
@@ -582,7 +582,7 @@ int main(int argc, char **argv)
     }
 
     expect(g_windows.size() == 2, "two windows created (map, settings)");
-    expect(g_cmds.size() == 16, "16 commands created (" + std::to_string(g_cmds.size()) + ")");
+    expect(g_cmds.size() == 12, "12 commands created (" + std::to_string(g_cmds.size()) + ")");
     expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
            "Plugins menu entry 'AptNavNG'");
     expect(g_menuItems.size() == 3 && g_menuItems[0].name == "Show airport map" &&
@@ -712,21 +712,6 @@ int main(int argc, char **argv)
         num = 1; // back to no traffic for the rest of the run
         drawFrame(win);
     }
-
-    // Move: one press = one step of 100 px; holding repeats
-    const int l0 = mapWindow()->l, t0 = mapWindow()->t;
-    press("aptnavng/move_right");
-    expect(mapWindow()->l == l0 + 100, "move_right moves 100 px");
-    press("aptnavng/move_down");
-    expect(mapWindow()->t == t0 - 100, "move_down moves 100 px");
-    command("aptnavng/move_left", xplm_CommandBegin);
-    const double holdUntil = now() + 1.0;
-    while (now() < holdUntil) {
-        command("aptnavng/move_left", xplm_CommandContinue);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    command("aptnavng/move_left", xplm_CommandEnd);
-    expect(mapWindow()->l < l0, "holding move_left repeats (left " + std::to_string(mapWindow()->l) + ")");
 
     press("aptnavng/snap_bottom_right");
     expect(mapWindow()->r == kScreenW - 20 && mapWindow()->b == 20, "snap_bottom_right with 20 px margin");

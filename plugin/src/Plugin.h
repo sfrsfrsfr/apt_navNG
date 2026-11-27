@@ -52,7 +52,6 @@ private:
     void setMapVisible(bool visible);
     void setEnlarged(bool enlarged);
     void toggleSettings();
-    void moveWindow(int dx, int dy);
     void snapWindow(SnapPosition where);
     void applyWindowGeometry();   // settings (+ enlarged state) -> X-Plane window, clamped to the screen
     void settingsChanged();
