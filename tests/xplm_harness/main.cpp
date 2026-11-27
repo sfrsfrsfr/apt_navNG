@@ -5,7 +5,8 @@
 //   xplm-harness [--preview FILE.png] <plugin.xpl> <X-Plane root> <work dir> [<lat> <lon> <heading>]
 //
 // Test mode (default) checks: start/enable, background indexing, airport
-// detection, map rendering, move/snap commands, settings window, auto-close
+// detection, map rendering, move/snap commands, settings window (height fits
+// the content as sections open and close), auto-close
 // when airborne out of range, auto show after landing, settings saved on stop.
 //
 // --preview FILE.png: only opens the settings window (default settings) and
@@ -260,10 +261,11 @@ XPLM_API void XPLMGetScreenBoundsGlobal(int *l, int *t, int *r, int *b)
     *r = kScreenW;
     *b = 0;
 }
+int g_mouseX = -10000, g_mouseY = -10000; // global boxels
 XPLM_API void XPLMGetMouseLocationGlobal(int *x, int *y)
 {
-    *x = -10000;
-    *y = -10000;
+    *x = g_mouseX;
+    *y = g_mouseY;
 }
 
 XPLM_API void XPLMSetGraphicsState(int fog, int tex, int light, int alphaTest, int blend, int depthTest, int depthWrite)
@@ -462,6 +464,21 @@ bool saveWindowPng(GLFWwindow *win, const Window &w, const std::string &file)
                     static_cast<std::size_t>(cw) * 3);
     }
     return writePng(file, cw, ch, out);
+}
+
+// Left click at a window-local point (x right, y down from the top-left
+// corner): hover frame, mouse down, frame, mouse up, frame; then the mouse leaves.
+void clickWindow(GLFWwindow *win, Window &w, int x, int y)
+{
+    g_mouseX = w.l + x;
+    g_mouseY = w.t - y;
+    drawFrame(win);
+    w.p.handleMouseClickFunc(&w, g_mouseX, g_mouseY, xplm_MouseDown, w.p.refcon);
+    drawFrame(win);
+    w.p.handleMouseClickFunc(&w, g_mouseX, g_mouseY, xplm_MouseUp, w.p.refcon);
+    drawFrame(win);
+    g_mouseX = g_mouseY = -10000;
+    drawFrame(win);
 }
 
 bool screenshot(GLFWwindow *win, const std::string &file)
@@ -757,6 +774,28 @@ int main(int argc, char **argv)
     drawFrame(win);
     drawFrame(win);
     screenshot(win, g_work + "/2_settings.ppm");
+    {
+        // Height fits the content: sections collapsed, then all three opened
+        Window &sw = *g_windows[1];
+        const int w0 = sw.r - sw.l, h0 = sw.t - sw.b, top0 = sw.t;
+        expect(h0 > 150 && h0 < 400, "settings height fits the collapsed content (" + std::to_string(h0) + " px)");
+        // Headers "Map window", "Transparency", "Layers" (14 px font: rows 24 px apart);
+        // bottom one first so the others do not move
+        for (int y : {210, 186, 162}) {
+            clickWindow(win, sw, 60, y);
+        }
+        drawFrame(win);
+        const int h1 = sw.t - sw.b;
+        expect(h1 > h0 + 300, "settings grows when the sections open (" + std::to_string(h1) + " px)");
+        const int top1 = sw.t;
+        expect(top1 == std::max(top0, 40 + h1) && sw.r - sw.l == w0,
+               "settings keeps its width and its top edge (unless moved up to stay on screen) while growing");
+        expect(h1 <= kScreenH - 80 && sw.b >= 40, "settings stays on screen");
+        screenshot(win, g_work + "/2b_settings_open.ppm");
+        clickWindow(win, sw, 60, 162); // closing "Map window" shrinks it again
+        drawFrame(win);
+        expect(sw.t - sw.b < h1 && sw.t == top1, "settings shrinks from the bottom when a section closes");
+    }
     press("aptnavng/settings");
     expect(!g_windows[1]->visible, "settings command closes the settings window");
 

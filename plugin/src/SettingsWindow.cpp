@@ -54,7 +54,7 @@ void SettingsWindow::buildUi()
     ImGui::EndDisabled();
     changed |= ImGui::Checkbox("Aircraft heading up (otherwise north up)", &s.headingUp);
 
-    if (ImGui::CollapsingHeader("Map window"), ImGuiTreeNodeFlags_None) {
+    if (ImGui::CollapsingHeader("Map window", ImGuiTreeNodeFlags_None)) {
         // Snap buttons laid out like the screen (order = SnapPosition: row by row)
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Snap to");
@@ -105,7 +105,7 @@ void SettingsWindow::buildUi()
         ImGui::SetItemTooltip("Enlarged map (menu / command toggle_size): the whole airport, as large as needed for\n"
                             "readable taxiway names, but at most this share of the screen (never below the normal size)");
     }
-    if (ImGui::CollapsingHeader("Transparency"), ImGuiTreeNodeFlags_None) {
+    if (ImGui::CollapsingHeader("Transparency", ImGuiTreeNodeFlags_None)) {
         // Shown as transparency (0 % = solid); stored as opacity
         float bg = (1.0f - s.backgroundOpacity) * 100.0f, surf = (1.0f - s.surfaceOpacity) * 100.0f;
         label("Background");
@@ -120,7 +120,7 @@ void SettingsWindow::buildUi()
         }
     }
 
-    if (ImGui::CollapsingHeader("Layers"), ImGuiTreeNodeFlags_None) {
+    if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_None)) {
         auto pair = [&](const char *a, bool *va, const char *b, bool *vb) {
             changed |= ImGui::Checkbox(a, va);
             ImGui::SameLine(labelWidth);
@@ -143,6 +143,7 @@ void SettingsWindow::buildUi()
         changed = true;
     }
 
+    fitHeightToContent();
     ImGui::End();
 
     if (changed) {

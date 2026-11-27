@@ -65,6 +65,9 @@ the settings window.
   touchdown counts after at least 5 s in the air).
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
   shown), *Enlarged map* (checked while enlarged), *Settings...*
+- **Settings window**: sections *Map window*, *Transparency* and *Layers*
+  open and close; the window height follows the content (top edge fixed, at
+  most the screen height, then it scrolls), so only its width can be dragged.
 - **Enlarged map**: switches between the normal window (its size, view and
   zoom) and an enlarged one that always shows the whole airport, north up. Its
   size adapts to the airport: the coarsest scale at which at most 5 % of the
@@ -102,7 +105,8 @@ Commands (assign keys in X-Plane's keyboard settings):
 
 `xplm-harness` loads the built `.xpl`, provides the XPLM functions it uses on
 top of a real OpenGL context and runs a scripted session (indexing, airport
-detection, rendering, move/snap commands, enlarged map, settings window, auto-close,
+detection, rendering, move/snap commands, enlarged map, settings window (height
+fitted to the sections opened by simulated clicks), auto-close,
 auto show after landing, settings saved), writing screenshots to the work directory:
 
 ```bash

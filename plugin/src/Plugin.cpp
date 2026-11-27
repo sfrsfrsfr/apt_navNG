@@ -114,7 +114,7 @@ Plugin::Plugin()
     setParams.title = "AptNavNG Settings";
     setParams.font = font;
     setParams.fontSize = 14.0f;
-    const int sw = 460, sh = 650;
+    const int sw = 460, sh = 400; // the height follows the content from the first frame on
     setParams.left = (sb.left + sb.right - sw) / 2;
     setParams.right = setParams.left + sw;
     setParams.top = (sb.top + sb.bottom + sh) / 2;
@@ -127,7 +127,7 @@ Plugin::Plugin()
             [this](bool v) { setMapVisible(v); },
             [this](SnapPosition p) { snapWindow(p); },
         });
-    XPLMSetWindowResizingLimits(settingsWindow_->id(), 380, 360, 1200, 1600);
+    settingsWindow_->setResizingLimits(380, 0, 1200, 0); // width only: the height fits the content
 
     // Commands (bind keys to them in X-Plane's keyboard settings)
     auto add = [this](const char *name, const char *desc, Command::Handler h) -> XPLMCommandRef {

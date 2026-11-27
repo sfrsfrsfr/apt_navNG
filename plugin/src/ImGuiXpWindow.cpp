@@ -258,9 +258,11 @@ void ImGuiXpWindow::draw()
     }
 
     ImGui::NewFrame();
+    fitHeight_ = 0.0f;
     buildUi();
     ImGui::Render();
     render(ImGui::GetDrawData(), l, t);
+    applyFitHeight(l, t, r, b);
 
     if (input_) {
         // Keyboard focus only while a text field wants it, so the sim keeps its keys otherwise
@@ -272,6 +274,53 @@ void ImGuiXpWindow::draw()
         }
     }
     ImGui::SetCurrentContext(previous);
+}
+
+void ImGuiXpWindow::setResizingLimits(int minWidth, int minHeight, int maxWidth, int maxHeight)
+{
+    minWidth_ = minWidth;
+    minHeight_ = minHeight;
+    maxWidth_ = maxWidth;
+    maxHeight_ = maxHeight;
+    constexpr int kNoMax = 100000;
+    const int maxW = maxWidth_ > 0 ? maxWidth_ : kNoMax;
+    if (limitHeight_ > 0) {
+        XPLMSetWindowResizingLimits(window_, minWidth_, limitHeight_, maxW, limitHeight_);
+    } else {
+        XPLMSetWindowResizingLimits(window_, minWidth_, minHeight_, maxW, maxHeight_ > 0 ? maxHeight_ : kNoMax);
+    }
+}
+
+void ImGuiXpWindow::fitHeightToContent()
+{
+    // The cursor is one item spacing below the last item (content coordinates,
+    // independent of scrolling); add the bottom padding.
+    const ImGuiStyle &style = ImGui::GetStyle();
+    fitHeight_ = ImGui::GetCursorPosY() - style.ItemSpacing.y + style.WindowPadding.y;
+}
+
+void ImGuiXpWindow::applyFitHeight(int left, int top, int right, int bottom)
+{
+    if (fitHeight_ <= 0.0f) {
+        return;
+    }
+    int sl, st, sr, sb;
+    XPLMGetScreenBoundsGlobal(&sl, &st, &sr, &sb);
+    constexpr int kMargin = 40; // keeps X-Plane's title bar (above the top edge) on screen
+    const int maxH = std::max(1, st - sb - 2 * kMargin);
+    const int h = std::clamp(static_cast<int>(std::ceil(fitHeight_)), 1, maxH); // taller content scrolls
+
+    // Pin the vertical resizing limits first: X-Plane clamps geometry to them
+    if (h != limitHeight_) {
+        limitHeight_ = h;
+        XPLMSetWindowResizingLimits(window_, minWidth_, h, maxWidth_ > 0 ? maxWidth_ : 100000, h);
+    }
+    if (h != top - bottom) {
+        int newTop = fitted_ ? top : (top + bottom + h) / 2;
+        newTop = std::max(std::min(newTop, st - kMargin), sb + kMargin + h); // stay on screen
+        XPLMSetWindowGeometry(window_, left, newTop, right, newTop - h);
+    }
+    fitted_ = true;
 }
 
 void ImGuiXpWindow::render(ImDrawData *data, int left, int top)

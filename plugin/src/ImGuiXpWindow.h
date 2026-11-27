@@ -40,11 +40,18 @@ public:
     // Round the window: everything drawn is clipped to a rounded rectangle
     // (stencil mask) with this radius in px; 0 = square.
     void setCornerRadius(float radius) { cornerRadius_ = radius; }
+    // Size limits for the user dragging the window edges (boxels). A window
+    // that fits its height to the content keeps only the width limits.
+    void setResizingLimits(int minWidth, int minHeight, int maxWidth, int maxHeight);
 
 protected:
     // Builds the ImGui frame; the window's ImGui context is current and the
     // display size equals the window size.
     virtual void buildUi() = 0;
+    // Call in buildUi inside Begin/End after the last item: the window height
+    // follows the content (from the next frame on), at most the screen height;
+    // the user can then only change the width.
+    void fitHeightToContent();
 
 private:
     static void drawCb(XPLMWindowID, void *ref);
@@ -61,6 +68,8 @@ private:
     // radius is 0 or the framebuffer has no stencil bits.
     bool beginCornerMask(float width, float height);
     void endCornerMask();
+    // Applies the height requested by fitHeightToContent; geometry as read at the frame start.
+    void applyFitHeight(int left, int top, int right, int bottom);
 
     XPLMWindowID  window_ = nullptr;
     ImGuiContext *ctx_ = nullptr;
@@ -68,6 +77,10 @@ private:
     float         lastTime_ = 0.0f;
     float         cornerRadius_ = 0.0f;
     bool          noStencilLogged_ = false;
+    int           minWidth_ = 0, minHeight_ = 0, maxWidth_ = 0, maxHeight_ = 0; // 0 = not set
+    float         fitHeight_ = 0.0f; // content height requested this frame; 0 = none
+    int           limitHeight_ = 0;  // height the resizing limits are pinned to
+    bool          fitted_ = false;   // first fit keeps the window centre, later ones the top
     struct StencilState {          // GL state changed by the corner mask (GLboolean / GLint)
         unsigned char enabled = 0, colorMask[4]{};
         int           func = 0, ref = 0, valueMask = 0, fail = 0, zFail = 0, zPass = 0, writeMask = 0, clear = 0;
