@@ -164,7 +164,7 @@ void ViewerApp::frame()
     // long as the user has not zoomed or panned since (rotation keeps it)
     const bool resized = mapSize.x != fittedSize_.x || mapSize.y != fittedSize_.y;
     if ((fitPending_ || (autoFit_ && resized)) && airport_ && mapSize.x > 0 && mapSize.y > 0) {
-        camera_.fit(geometry_.bounds, toVec(mapSize));
+        camera_.fit(geometry_.outline, toVec(mapSize));
         autoFit_ = true;
         if (options_.metresPerPixel > 0.0) {
             camera_.metresPerPixel = options_.metresPerPixel;

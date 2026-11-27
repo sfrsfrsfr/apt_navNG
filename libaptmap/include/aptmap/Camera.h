@@ -7,6 +7,8 @@
 #include "aptmap/MapGeometry.h"
 #include "aptmap/Projection.h"
 
+#include <span>
+
 namespace aptmap {
 
 struct Camera {
@@ -23,8 +25,12 @@ struct Camera {
     void pan(Vec2 screenDelta);
     // Rotate around the viewport centre.
     void rotate(double degrees);
-    // Centre on bounds and choose a scale so they fit with a margin (fraction).
+    // Centre on bounds and choose a scale so they fit with a margin (fraction),
+    // at the current rotation.
     void fit(const Bounds &bounds, Vec2 viewportSize, double margin = 0.05);
+    // Same for a set of points (e.g. MapGeometry::outline): tight at any
+    // rotation, centred on their extent as seen on screen.
+    void fit(std::span<const Vec2> points, Vec2 viewportSize, double margin = 0.05);
 
     static constexpr double kMinMetresPerPixel = 0.02;
     static constexpr double kMaxMetresPerPixel = 200.0;

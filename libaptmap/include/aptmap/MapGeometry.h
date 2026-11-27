@@ -119,7 +119,14 @@ struct MapGeometry {
     std::vector<StartupShape>      startups;
     Bounds                         bounds;
     Bounds                         contentBounds;  // bounds without the airport boundary (else = bounds)
+    // Convex hulls (counter-clockwise) of the same: fitting these instead of the
+    // bounds keeps a rotated view tight (the bounds' empty corners would stick out)
+    std::vector<Vec2>              outline;
+    std::vector<Vec2>              contentOutline;
 };
+
+// Convex hull of `points` (counter-clockwise, no repeated first point).
+std::vector<Vec2> convexHull(std::vector<Vec2> points);
 
 struct GeometryOptions {
     double curveSegmentM = 2.0;      // Bezier flattening step

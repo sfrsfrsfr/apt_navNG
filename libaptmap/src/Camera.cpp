@@ -59,20 +59,32 @@ void Camera::rotate(double degrees)
 
 void Camera::fit(const Bounds &bounds, Vec2 viewportSize, double margin)
 {
-    if (!bounds.valid() || viewportSize.x <= 0 || viewportSize.y <= 0) {
+    if (!bounds.valid()) {
         return;
     }
-    centre = (bounds.min + bounds.max) * 0.5f;
-    // Extent of the (rotated) bounds' corners around the centre
-    const double c = std::cos(headingUpDeg * kDeg), s = std::sin(headingUpDeg * kDeg);
-    double halfW = 0, halfH = 0;
-    for (Vec2 corner : {bounds.min, bounds.max, Vec2{bounds.min.x, bounds.max.y}, Vec2{bounds.max.x, bounds.min.y}}) {
-        const double dx = corner.x - centre.x, dy = corner.y - centre.y;
-        halfW = std::max(halfW, std::abs(dx * c - dy * s));
-        halfH = std::max(halfH, std::abs(dx * s + dy * c));
+    const Vec2 corners[] = {bounds.min, {bounds.max.x, bounds.min.y}, bounds.max, {bounds.min.x, bounds.max.y}};
+    fit(corners, viewportSize, margin);
+}
+
+void Camera::fit(std::span<const Vec2> points, Vec2 viewportSize, double margin)
+{
+    if (points.empty() || viewportSize.x <= 0 || viewportSize.y <= 0) {
+        return;
     }
+    // Extent in view-aligned axes (u across, v up the screen)
+    const double c = std::cos(headingUpDeg * kDeg), s = std::sin(headingUpDeg * kDeg);
+    double minU = 1e300, maxU = -1e300, minV = 1e300, maxV = -1e300;
+    for (const Vec2 p : points) {
+        const double u = p.x * c - p.y * s, v = p.x * s + p.y * c;
+        minU = std::min(minU, u);
+        maxU = std::max(maxU, u);
+        minV = std::min(minV, v);
+        maxV = std::max(maxV, v);
+    }
+    const double cu = (minU + maxU) * 0.5, cv = (minV + maxV) * 0.5;
+    centre = {static_cast<float>(cu * c + cv * s), static_cast<float>(-cu * s + cv * c)};
     const double scale = 1.0 + 2.0 * margin;
-    const double mpp = std::max(2.0 * halfW * scale / viewportSize.x, 2.0 * halfH * scale / viewportSize.y);
+    const double mpp = std::max((maxU - minU) * scale / viewportSize.x, (maxV - minV) * scale / viewportSize.y);
     metresPerPixel = std::clamp(mpp, kMinMetresPerPixel, kMaxMetresPerPixel);
 }
 

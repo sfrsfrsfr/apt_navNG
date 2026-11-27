@@ -97,6 +97,37 @@ void Bounds::add(const Bounds &b)
     }
 }
 
+std::vector<Vec2> convexHull(std::vector<Vec2> points)
+{
+    // Andrew's monotone chain
+    std::sort(points.begin(), points.end(), [](Vec2 a, Vec2 b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    points.erase(std::unique(points.begin(), points.end(), [](Vec2 a, Vec2 b) { return a.x == b.x && a.y == b.y; }),
+                 points.end());
+    if (points.size() < 3) {
+        return points;
+    }
+    auto cross = [](Vec2 o, Vec2 a, Vec2 b) {
+        return static_cast<double>(a.x - o.x) * (b.y - o.y) - static_cast<double>(a.y - o.y) * (b.x - o.x);
+    };
+    std::vector<Vec2> hull(points.size() * 2);
+    std::size_t k = 0;
+    for (const Vec2 p : points) { // lower hull
+        while (k >= 2 && cross(hull[k - 2], hull[k - 1], p) <= 0) {
+            --k;
+        }
+        hull[k++] = p;
+    }
+    for (std::size_t i = points.size() - 1, lower = k + 1; i-- > 0;) { // upper hull
+        const Vec2 p = points[i];
+        while (k >= lower && cross(hull[k - 2], hull[k - 1], p) <= 0) {
+            --k;
+        }
+        hull[k++] = p;
+    }
+    hull.resize(k - 1); // last point repeats the first
+    return hull;
+}
+
 namespace {
 
 Bounds boundsOf(const std::vector<Vec2> &pts)
@@ -358,6 +389,46 @@ struct Builder {
         }
         if (!g.contentBounds.valid()) {
             g.contentBounds = g.bounds; // boundary only (or nothing)
+        }
+        buildOutlines();
+    }
+
+    // Convex hulls of what the bounds cover (content, then with the boundary)
+    void buildOutlines()
+    {
+        std::vector<Vec2> pts;
+        for (const auto &a : g.pavements) {
+            pts.insert(pts.end(), a.mesh.vertices.begin(), a.mesh.vertices.end());
+        }
+        for (const auto &r : g.runways) {
+            pts.insert(pts.end(), r.corners.begin(), r.corners.end());
+        }
+        for (const auto &h : g.helipads) {
+            pts.insert(pts.end(), h.corners.begin(), h.corners.end());
+        }
+        for (const auto &e : g.taxiEdges) {
+            pts.push_back(e.a);
+            pts.push_back(e.b);
+        }
+        for (const auto &s : g.startups) {
+            pts.push_back(s.pos);
+        }
+        for (const auto &l : g.lines) {
+            pts.insert(pts.end(), l.points.begin(), l.points.end());
+        }
+        auto corners = [](const Bounds &b) {
+            return std::vector<Vec2>{b.min, {b.max.x, b.min.y}, b.max, {b.min.x, b.max.y}};
+        };
+        g.contentOutline = convexHull(pts);
+        for (const auto &b : g.boundaries) {
+            pts.insert(pts.end(), b.points.begin(), b.points.end());
+        }
+        g.outline = convexHull(std::move(pts));
+        if (g.outline.size() < 3) {
+            g.outline = corners(g.bounds);
+        }
+        if (g.contentOutline.size() < 3) {
+            g.contentOutline = g.outline;
         }
     }
 };

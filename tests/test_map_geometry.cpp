@@ -258,6 +258,36 @@ TEST_CASE("geometry: parking positions keep size class and operation type", "[ma
     CHECK(parkingUse("") == ParkingUse::Unknown);
 }
 
+TEST_CASE("geometry: convex hull and airport outline", "[map]")
+{
+    // Square with inner and duplicate points
+    const auto hull = convexHull({{0, 0}, {10, 0}, {10, 10}, {0, 10}, {5, 5}, {10, 0}, {5, 0}});
+    REQUIRE(hull.size() == 4);
+    double area = 0;
+    for (std::size_t i = 0; i < hull.size(); ++i) {
+        const Vec2 a = hull[i], b = hull[(i + 1) % hull.size()];
+        area += 0.5 * (a.x * b.y - b.x * a.y);
+    }
+    CHECK(area == Approx(100)); // positive: counter-clockwise
+    CHECK(convexHull({{1, 1}, {2, 2}}).size() == 2);
+
+    // Outline: hull of everything in the bounds, touching all four sides
+    const auto g = buildMapGeometry(parse("1 0 0 0 XOUT Outline\n"
+                                          "100 30 1 0 0.25 0 2 1 09 0 0 0 0 1 0 0 0 0 27 0 0.01 0 0 1 0 0 0\n"
+                                          "1300 0.004 0.005 90 gate jets 1\n"
+                                          "99\n"));
+    REQUIRE(g.outline.size() >= 3);
+    Bounds ob;
+    for (Vec2 p : g.outline) {
+        ob.add(p);
+    }
+    CHECK(ob.min.x == Approx(g.bounds.min.x));
+    CHECK(ob.max.x == Approx(g.bounds.max.x));
+    CHECK(ob.min.y == Approx(g.bounds.min.y));
+    CHECK(ob.max.y == Approx(g.bounds.max.y));
+    CHECK(g.contentOutline.size() >= 3);
+}
+
 TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")
 {
     const Vec2 vp{800, 600};
@@ -326,6 +356,40 @@ TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")
             CHECK(s.x >= -0.01f);
             CHECK(s.x <= 800.01f);
         }
+    }
+
+    SECTION("fit of points is tight at any rotation")
+    {
+        // A 1000 m square turned 45 deg (diamond): with the view turned 45 deg
+        // it is a square on screen. Fitting its bounds would need 1414 m.
+        const float h = 707.107f;
+        const Vec2 diamond[] = {{0, -h}, {h, 0}, {0, h}, {-h, 0}};
+        cam.headingUpDeg = 45;
+        cam.fit(diamond, {1000, 1000}, 0.0);
+        CHECK(cam.metresPerPixel == Approx(1.0).epsilon(1e-3));
+        CHECK(cam.centre.x == Approx(0).margin(0.1));
+        CHECK(cam.centre.y == Approx(0).margin(0.1));
+        for (Vec2 p : diamond) {
+            const Vec2 sp = cam.toScreen(p, {1000, 1000});
+            CHECK(sp.x >= -0.5f);
+            CHECK(sp.x <= 1000.5f);
+            CHECK(sp.y >= -0.5f);
+            CHECK(sp.y <= 1000.5f);
+        }
+        Bounds b;
+        for (Vec2 p : diamond) {
+            b.add(p);
+        }
+        cam.fit(b, {1000, 1000}, 0.0);
+        CHECK(cam.metresPerPixel == Approx(2.0).epsilon(1e-3)); // the bounds' corners stick out
+
+        // Off-centre points: centred on their extent as seen on screen
+        cam.headingUpDeg = 90;
+        const Vec2 row[] = {{100, 0}, {300, 0}, {200, 50}};
+        cam.fit(row, {1000, 1000}, 0.0);
+        const Vec2 mid = cam.toScreen({200, 25}, {1000, 1000});
+        CHECK(mid.x == Approx(500).margin(0.5));
+        CHECK(mid.y == Approx(500).margin(0.5));
     }
 
     SECTION("rotate wraps into [0, 360)")
