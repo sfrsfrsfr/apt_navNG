@@ -1,7 +1,9 @@
 #include "ViewerApp.h"
+#include "ViewerPrefs.h"
 
 #include "aptdat/AptDatParser.h"
 #include "aptdat/SceneryPacks.h"
+#include "aptdat/XPlaneInstalls.h"
 
 #include <imgui.h>
 
@@ -9,10 +11,19 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace viewer {
 
 namespace {
+
+// Same folder, also through symlinks ("X-Plane 12" -> "X-Plane 12.beta")
+bool sameFolder(const std::filesystem::path &a, const std::filesystem::path &b)
+{
+    std::error_code ec1, ec2;
+    const auto ca = std::filesystem::weakly_canonical(a, ec1), cb = std::filesystem::weakly_canonical(b, ec2);
+    return (ec1 || ec2) ? a == b : ca == cb;
+}
 
 std::string lower(std::string_view s)
 {
@@ -66,18 +77,83 @@ ViewerApp::ViewerApp(ViewerOptions options) : options_(std::move(options))
 {
     layers_.taxiNetwork = options_.taxiNetwork;
     camera_.headingUpDeg = options_.headingUpDeg;
+    installs_ = aptdat::findXPlaneInstalls();
+    startIndex(options_.xplaneRoot, options_.airport);
+}
 
-    indexer_ = std::jthread([this](std::stop_token stop) {
+void ViewerApp::startIndex(std::filesystem::path root, std::string airport)
+{
+    indexer_ = std::jthread(); // stops and joins a running indexer
+    options_.xplaneRoot = std::move(root);
+    const bool listed = std::any_of(installs_.begin(), installs_.end(),
+                                    [&](const auto &dir) { return sameFolder(dir, options_.xplaneRoot); });
+    if (!listed && aptdat::isXPlaneFolder(options_.xplaneRoot)) {
+        installs_.push_back(options_.xplaneRoot);
+        std::sort(installs_.begin(), installs_.end());
+    }
+    pendingAirport_ = std::move(airport);
+    initialAirportDone_ = false;
+    airport_.reset();
+    geometry_ = {};
+    index_ = {};
+    results_.clear();
+    searchDirty_ = true;
+    sourceFile_.clear();
+    error_.clear();
+    hoverParking_ = -1;
+    indexState_.store(IndexState::Running, std::memory_order_release);
+
+    indexer_ = std::jthread([this, root = options_.xplaneRoot](std::stop_token stop) {
         const auto t0 = std::chrono::steady_clock::now();
-        const auto packs = aptdat::readSceneryPacks(options_.xplaneRoot);
+        const auto packs = aptdat::readSceneryPacks(root);
         aptdat::AirportIndex index;
         const bool ok = index.build(packs, stop) && index.size() > 0;
         indexMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         if (ok) {
             index_ = std::move(index);
         }
-        indexState_.store(ok ? IndexState::Ready : IndexState::Failed, std::memory_order_release);
+        if (!stop.stop_requested()) {
+            indexState_.store(ok ? IndexState::Ready : IndexState::Failed, std::memory_order_release);
+        }
     });
+}
+
+void ViewerApp::drawFolderChooser()
+{
+    // Full paths: installations are often named alike ("X-Plane 12", "X-Plane 12.beta")
+    const std::string current = options_.xplaneRoot.generic_string();
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo("##xplane", current.c_str())) {
+        for (const auto &dir : installs_) {
+            const std::string label = dir.generic_string();
+            const bool selected = sameFolder(dir, options_.xplaneRoot);
+            if (ImGui::Selectable(label.c_str(), selected) && !selected) {
+                viewer::rememberXPlaneRoot(dir);
+                startIndex(dir, airport_ ? airport_->ident : pendingAirport_);
+            }
+        }
+        if (installs_.empty()) {
+            ImGui::TextDisabled("No X-Plane folders found");
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("X-Plane folder (remembered for the next start)");
+    const float useWidth = ImGui::CalcTextSize("Use").x + ImGui::GetStyle().FramePadding.x * 2;
+    ImGui::SetNextItemWidth(-useWidth - ImGui::GetStyle().ItemSpacing.x);
+    const bool entered = ImGui::InputTextWithHint("##otherroot", "Other X-Plane folder", otherRoot_, sizeof otherRoot_,
+                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+    ImGui::SameLine();
+    if ((ImGui::Button("Use") || entered) && otherRoot_[0]) {
+        const std::filesystem::path dir(std::u8string(otherRoot_, otherRoot_ + std::strlen(otherRoot_)));
+        if (aptdat::isXPlaneFolder(dir)) {
+            viewer::rememberXPlaneRoot(dir);
+            otherRoot_[0] = '\0';
+            startIndex(dir, airport_ ? airport_->ident : pendingAirport_);
+        } else {
+            error_ = dir.generic_string() + ": not an X-Plane folder";
+        }
+    }
+    ImGui::Separator();
 }
 
 ViewerApp::~ViewerApp() = default; // jthread requests stop and joins
@@ -149,11 +225,11 @@ void ViewerApp::frame()
 
     if (indexState_.load(std::memory_order_acquire) == IndexState::Ready && !initialAirportDone_) {
         initialAirportDone_ = true;
-        if (!options_.airport.empty()) {
-            if (const auto *e = index_.find(options_.airport)) {
+        if (!pendingAirport_.empty()) {
+            if (const auto *e = index_.find(pendingAirport_)) {
                 loadAirport(*e);
             } else {
-                error_ = options_.airport + ": not found in the airport index";
+                error_ = pendingAirport_ + ": not found in this X-Plane folder";
             }
         }
     }
@@ -188,6 +264,7 @@ void ViewerApp::drawSidePanel(float width)
                  ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
 
+    drawFolderChooser();
     switch (indexState_.load(std::memory_order_acquire)) {
     case IndexState::Running:
         ImGui::TextUnformatted("Indexing airports...");
@@ -196,8 +273,10 @@ void ViewerApp::drawSidePanel(float width)
         return;
     case IndexState::Failed:
         ImGui::TextColored({1, 0.4f, 0.4f, 1}, "No airports found.");
-        ImGui::TextWrapped("X-Plane folder: %s", options_.xplaneRoot.generic_string().c_str());
-        ImGui::TextWrapped("Start with --root <X-Plane folder> or set APTNAV_XPLANE_ROOT.");
+        if (!error_.empty()) {
+            ImGui::TextColored({1, 0.4f, 0.4f, 1}, "%s", error_.c_str());
+        }
+        ImGui::TextWrapped("Choose another X-Plane folder above.");
         ImGui::End();
         return;
     case IndexState::Ready:

@@ -45,6 +45,11 @@ public:
 private:
     enum class IndexState { Running, Ready, Failed };
 
+    // (Re)indexes `root` in the background; drops the shown airport and reopens
+    // `airport` (ident) from the new index when it is ready.
+    void startIndex(std::filesystem::path root, std::string airport);
+    // X-Plane folder chooser at the top of the side panel; a choice is remembered.
+    void drawFolderChooser();
     void loadAirport(const aptdat::IndexedAirport &entry);
     void updateSearch();
     void drawSidePanel(float width);
@@ -75,6 +80,9 @@ private:
     bool                           autoFit_ = false;     // refit when the map area resizes (until zoom/pan)
     ImVec2                         fittedSize_{};        // map area size of the last fit
     bool                           initialAirportDone_ = false;
+    std::string                    pendingAirport_;      // reopened once indexing is done
+    std::vector<std::filesystem::path> installs_;        // X-Plane folders found at start
+    char                           otherRoot_[512] = {};
     std::string                    error_;
     std::string                    hoverText_;
     std::string                    sourceFile_;          // apt.dat the airport came from (shown on the map)

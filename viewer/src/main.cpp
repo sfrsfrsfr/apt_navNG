@@ -1,7 +1,8 @@
 // aptnav-viewer: desktop airport map viewer (GLFW + OpenGL 3 + Dear ImGui).
 //
 //   aptnav-viewer [options] [ICAO]
-//     --root DIR          X-Plane folder (default: $APTNAV_XPLANE_ROOT, else ~/X-Plane 12)
+//     --root DIR          X-Plane folder (default: the folder last chosen in the viewer,
+//                         else $APTNAV_XPLANE_ROOT, else ~/X-Plane 12)
 //     --heading DEG       true heading at the top of the map (default 0 = north up)
 //     --mpp M             initial zoom in metres per pixel (default: fit airport)
 //     --taxi-network      show the taxi routing network
@@ -11,6 +12,7 @@
 //                         (hover labels); the screenshot waits for the hover delay
 
 #include "ViewerApp.h"
+#include "ViewerPrefs.h"
 
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
@@ -44,6 +46,9 @@ struct Args {
 
 fs::path defaultRoot()
 {
+    if (auto remembered = viewer::rememberedXPlaneRoot()) {
+        return *remembered; // chosen in the side panel last time
+    }
     if (const char *env = std::getenv("APTNAV_XPLANE_ROOT"); env && *env) {
         return env;
     }

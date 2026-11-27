@@ -6,6 +6,7 @@ add_library(aptdat STATIC
     src/AirportIndex.cpp
     src/AptDatParser.cpp
     src/SceneryPacks.cpp
+    src/XPlaneInstalls.cpp
 )
 add_library(AptNav::aptdat ALIAS aptdat)
 

@@ -23,13 +23,16 @@ add_executable(aptnav_tests
     test_scenery_packs.cpp
     test_settings.cpp
     test_text_utils.cpp
+    test_xplane_installs.cpp
     # SDK-free plugin code under test
     "${PROJECT_SOURCE_DIR}/plugin/src/Settings.cpp"
+    "${PROJECT_SOURCE_DIR}/viewer/src/ViewerPrefs.cpp"
 )
 # libaptdat/src: white-box tests of internal helpers (LineReader.h, Fields.h)
 target_include_directories(aptnav_tests PRIVATE
     "${PROJECT_SOURCE_DIR}/libaptdat/src"
-    "${PROJECT_SOURCE_DIR}/plugin/src")
+    "${PROJECT_SOURCE_DIR}/plugin/src"
+    "${PROJECT_SOURCE_DIR}/viewer/src")
 target_link_libraries(aptnav_tests PRIVATE AptNav::aptdat AptNav::aptmap Catch2::Catch2WithMain AptNav::warnings)
 target_compile_definitions(aptnav_tests PRIVATE
     APTNAV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data")

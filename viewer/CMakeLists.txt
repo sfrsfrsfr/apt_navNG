@@ -6,6 +6,7 @@ aptnav_add_imgui_glfw_gl3()
 add_executable(aptnav-viewer
     src/main.cpp
     src/ViewerApp.cpp
+    src/ViewerPrefs.cpp
 )
 target_link_libraries(aptnav-viewer PRIVATE
     AptNav::aptdat

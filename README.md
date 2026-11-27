@@ -144,6 +144,12 @@ Desktop map viewer for developing the map without starting X-Plane.
 build/debug/viewer/aptnav-viewer --root "$HOME/X-Plane 12" EDDM
 ```
 
+The X-Plane folder can be changed at the top of the side panel: a list of the installations
+X-Plane's installer recorded (`x-plane_install_12.txt` / `_11.txt`) that still exist, plus
+`X-Plane*` folders in the home folder, or any other folder typed in. The choice is re-indexed
+in the background (the shown airport is reopened from it) and remembered for the next start
+(`~/.config/aptnav-viewer.ini`; `%APPDATA%` on Windows, `~/Library/Preferences` on macOS).
+
 Search by ICAO or name in the side panel. Mouse: drag to pan, wheel to zoom, right-drag to rotate;
 resting on a parking position for 1 s shows its label (as in the plugin). The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;
@@ -153,7 +159,7 @@ until you zoom or pan (rotating keeps it).
 
 | Option              | Meaning                                                         |
 |---------------------|-----------------------------------------------------------------|
-| `--root DIR`        | X-Plane folder (default `$APTNAV_XPLANE_ROOT`, else `~/X-Plane 12`) |
+| `--root DIR`        | X-Plane folder (default: the one last chosen in the viewer, else `$APTNAV_XPLANE_ROOT`, else `~/X-Plane 12`) |
 | `--heading DEG`     | True heading shown at the top (0 = north up)                    |
 | `--mpp M`           | Initial zoom in metres per pixel (default: fit airport)         |
 | `--taxi-network`    | Show the taxi routing network                                   |
