@@ -54,84 +54,84 @@ void SettingsWindow::buildUi()
     ImGui::EndDisabled();
     changed |= ImGui::Checkbox("Aircraft heading up (otherwise north up)", &s.headingUp);
 
-    ImGui::SeparatorText("Map window");
-    // Snap buttons laid out like the screen (order = SnapPosition: row by row)
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Snap to");
-    ImGui::SameLine(labelWidth);
-    static const char *const snapLabels[] = {"Top left",    "Top middle",    "Top right",
-                                             "Middle left", "Centre",        "Middle right",
-                                             "Bottom left", "Bottom middle", "Bottom right"};
-    if (ImGui::BeginTable("##snap", 3, ImGuiTableFlags_SizingStretchSame)) {
-        for (int i = 0; i < 9; ++i) {
-            ImGui::TableNextColumn();
-            ImGui::PushID(i);
-            if (ImGui::Button(snapLabels[i], {-FLT_MIN, 0}) && actions_.snap) {
-                actions_.snap(static_cast<SnapPosition>(i));
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndTable();
-    }
-    label("Snap margin");
-    changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
-    label("Move step");
-    changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
-    // Window size. With "keep aspect ratio" one side follows the other; the
-    // ratio is captured when the lock is switched on (or the window opens).
-    if (!s.keepAspectRatio || lockedRatio_ <= 0.0) {
-        lockedRatio_ = static_cast<double>(s.windowWidth) / s.windowHeight;
-    }
-    const SizeLimits lim = windowSizeLimits(s.keepAspectRatio, lockedRatio_);
-    int width = s.windowWidth, height = s.windowHeight;
-    label("Width");
-    if (ImGui::DragInt("##w", &width, 2.0f, lim.minWidth, lim.maxWidth, "%d px", ImGuiSliderFlags_AlwaysClamp)) {
-        setWindowWidth(s, width, lockedRatio_);
-        changed = true;
-    }
-    label("Height");
-    if (ImGui::DragInt("##h", &height, 2.0f, lim.minHeight, lim.maxHeight, "%d px", ImGuiSliderFlags_AlwaysClamp)) {
-        setWindowHeight(s, height, lockedRatio_);
-        changed = true;
-    }
-    ImGui::Dummy({labelWidth - ImGui::GetStyle().ItemSpacing.x, 0});
-    ImGui::SameLine();
-    if (ImGui::Checkbox("Keep aspect ratio", &s.keepAspectRatio)) {
-        lockedRatio_ = 0.0; // re-captured from the current size
-        changed = true;
-    }
-    label("Enlarged size max");
-    changed |= ImGui::SliderInt("##enlarge", &s.enlargeMaxPercent, 30, 100, "%d %% of screen", ImGuiSliderFlags_AlwaysClamp);
-    ImGui::SetItemTooltip("Enlarged map (menu / command toggle_size): the whole airport, as large as needed for\n"
-                          "readable taxiway names, but at most this share of the screen (never below the normal size)");
-
-    ImGui::SeparatorText("Transparency");
-    // Shown as transparency (0 % = solid); stored as opacity
-    float bg = (1.0f - s.backgroundOpacity) * 100.0f, surf = (1.0f - s.surfaceOpacity) * 100.0f;
-    label("Background");
-    if (ImGui::SliderFloat("##bg", &bg, 0.0f, 100.0f, "%.0f %%")) {
-        s.backgroundOpacity = 1.0f - bg / 100.0f;
-        changed = true;
-    }
-    label("Surfaces & labels");
-    if (ImGui::SliderFloat("##surf", &surf, 0.0f, 100.0f, "%.0f %%")) {
-        s.surfaceOpacity = 1.0f - surf / 100.0f;
-        changed = true;
-    }
-
-    ImGui::SeparatorText("Layers");
-    auto pair = [&](const char *a, bool *va, const char *b, bool *vb) {
-        changed |= ImGui::Checkbox(a, va);
+    if (ImGui::CollapsingHeader("Map window"), ImGuiTreeNodeFlags_None) {
+        // Snap buttons laid out like the screen (order = SnapPosition: row by row)
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Snap to");
         ImGui::SameLine(labelWidth);
-        changed |= ImGui::Checkbox(b, vb);
-    };
-    pair("Boundary", &s.layers.boundary, "Pavements", &s.layers.pavements);
-    pair("Runways", &s.layers.runways, "Runway names", &s.layers.runwayLabels);
-    pair("Lines", &s.layers.lines, "Taxi network", &s.layers.taxiNetwork);
-    pair("Taxiway names", &s.layers.taxiwayLabels, "Parking", &s.layers.startups);
-    pair("Parking names", &s.layers.startupLabels, "Multiplayer", &s.layers.traffic);
+        static const char *const snapLabels[] = {"Top left",    "Top middle",    "Top right",
+                                                "Middle left", "Centre",        "Middle right",
+                                                "Bottom left", "Bottom middle", "Bottom right"};
+        if (ImGui::BeginTable("##snap", 3, ImGuiTableFlags_SizingStretchSame)) {
+            for (int i = 0; i < 9; ++i) {
+                ImGui::TableNextColumn();
+                ImGui::PushID(i);
+                if (ImGui::Button(snapLabels[i], {-FLT_MIN, 0}) && actions_.snap) {
+                    actions_.snap(static_cast<SnapPosition>(i));
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
+        }
+        label("Snap margin");
+        changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
+        label("Move step");
+        changed |= ImGui::DragInt("##step", &s.moveStep, 1.0f, 1, 2000, "%d px");
+        // Window size. With "keep aspect ratio" one side follows the other; the
+        // ratio is captured when the lock is switched on (or the window opens).
+        if (!s.keepAspectRatio || lockedRatio_ <= 0.0) {
+            lockedRatio_ = static_cast<double>(s.windowWidth) / s.windowHeight;
+        }
+        const SizeLimits lim = windowSizeLimits(s.keepAspectRatio, lockedRatio_);
+        int width = s.windowWidth, height = s.windowHeight;
+        label("Width");
+        if (ImGui::DragInt("##w", &width, 2.0f, lim.minWidth, lim.maxWidth, "%d px", ImGuiSliderFlags_AlwaysClamp)) {
+            setWindowWidth(s, width, lockedRatio_);
+            changed = true;
+        }
+        label("Height");
+        if (ImGui::DragInt("##h", &height, 2.0f, lim.minHeight, lim.maxHeight, "%d px", ImGuiSliderFlags_AlwaysClamp)) {
+            setWindowHeight(s, height, lockedRatio_);
+            changed = true;
+        }
+        ImGui::Dummy({labelWidth - ImGui::GetStyle().ItemSpacing.x, 0});
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Keep aspect ratio", &s.keepAspectRatio)) {
+            lockedRatio_ = 0.0; // re-captured from the current size
+            changed = true;
+        }
+        label("Enlarged size max");
+        changed |= ImGui::SliderInt("##enlarge", &s.enlargeMaxPercent, 30, 100, "%d %% of screen", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SetItemTooltip("Enlarged map (menu / command toggle_size): the whole airport, as large as needed for\n"
+                            "readable taxiway names, but at most this share of the screen (never below the normal size)");
+    }
+    if (ImGui::CollapsingHeader("Transparency"), ImGuiTreeNodeFlags_None) {
+        // Shown as transparency (0 % = solid); stored as opacity
+        float bg = (1.0f - s.backgroundOpacity) * 100.0f, surf = (1.0f - s.surfaceOpacity) * 100.0f;
+        label("Background");
+        if (ImGui::SliderFloat("##bg", &bg, 0.0f, 100.0f, "%.0f %%")) {
+            s.backgroundOpacity = 1.0f - bg / 100.0f;
+            changed = true;
+        }
+        label("Surfaces & labels");
+        if (ImGui::SliderFloat("##surf", &surf, 0.0f, 100.0f, "%.0f %%")) {
+            s.surfaceOpacity = 1.0f - surf / 100.0f;
+            changed = true;
+        }
+    }
 
-    ImGui::Separator();
+    if (ImGui::CollapsingHeader("Layers"), ImGuiTreeNodeFlags_None) {
+        auto pair = [&](const char *a, bool *va, const char *b, bool *vb) {
+            changed |= ImGui::Checkbox(a, va);
+            ImGui::SameLine(labelWidth);
+            changed |= ImGui::Checkbox(b, vb);
+        };
+        pair("Boundary", &s.layers.boundary, "Pavements", &s.layers.pavements);
+        pair("Runways", &s.layers.runways, "Runway names", &s.layers.runwayLabels);
+        pair("Lines", &s.layers.lines, "Taxi network", &s.layers.taxiNetwork);
+        pair("Taxiway names", &s.layers.taxiwayLabels, "Parking", &s.layers.startups);
+        pair("Parking names", &s.layers.startupLabels, "Multiplayer", &s.layers.traffic);
+    }
     if (ImGui::Button("Reset to defaults")) {
         const Settings defaults;
         // keep the window where it is; reset everything else
