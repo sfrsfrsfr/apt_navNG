@@ -268,7 +268,8 @@ void ViewerApp::frame()
     // long as the user has not zoomed or panned since (rotation keeps it)
     const bool resized = mapSize.x != fittedSize_.x || mapSize.y != fittedSize_.y;
     if ((fitPending_ || (autoFit_ && resized)) && airport_ && mapSize.x > 0 && mapSize.y > 0) {
-        camera_.fit(geometry_.outline, toVec(mapSize));
+        // The boundary counts only while it is shown
+        camera_.fit(layers_.boundary ? geometry_.outline : geometry_.contentOutline, toVec(mapSize));
         autoFit_ = true;
         if (options_.metresPerPixel > 0.0) {
             camera_.metresPerPixel = options_.metresPerPixel;
@@ -347,7 +348,9 @@ void ViewerApp::drawSidePanel(float width)
     }
 
     if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Checkbox("Boundary", &layers_.boundary);
+        if (ImGui::Checkbox("Boundary", &layers_.boundary) && autoFit_) {
+            fitPending_ = true; // the fitted area depends on it
+        }
         ImGui::SameLine(width * 0.5f);
         ImGui::Checkbox("Pavements", &layers_.pavements);
         ImGui::Checkbox("Runways", &layers_.runways);

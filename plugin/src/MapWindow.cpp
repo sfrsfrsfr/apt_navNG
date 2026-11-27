@@ -130,8 +130,9 @@ void MapWindow::buildUi()
         camera_.centre = marker->pos;
         camera_.metresPerPixel = settings_.followMetresPerPixel;
     } else {
-        // Enlarged: the airport without its boundary (what the window size is computed for)
-        camera_.fit(fitAirport_ ? geometry_->contentOutline : geometry_->outline, vsize, kFitMargin);
+        // Without the boundary when enlarged (the window is sized for that) or when it is hidden
+        const bool withBoundary = !fitAirport_ && settings_.layers.boundary;
+        camera_.fit(withBoundary ? geometry_->outline : geometry_->contentOutline, vsize, kFitMargin);
     }
 
     // Other aircraft (read every frame, like the user aircraft)

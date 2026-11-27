@@ -155,7 +155,8 @@ matches exactly. Mouse: drag to pan, wheel to zoom, right-drag to rotate;
 resting on a parking position for 1 s shows its label (as in the plugin). The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;
 just "Global Scenery" for the default airports).
-Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan. The map refits when the window resizes,
+Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan. Fit leaves the airport boundary out
+while the Boundary layer is off (as does the plugin's whole-airport view). The map refits when the window resizes,
 until you zoom or pan (rotating keeps it).
 
 | Option              | Meaning                                                         |
