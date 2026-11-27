@@ -387,4 +387,12 @@ TEST_CASE("geometry: shape bounds and coarse pavement mesh", "[map]")
     REQUIRE(g.boundaries.size() == 1);
     CHECK(g.boundaries[0].points.front() == g.boundaries[0].points.back());  // closed
     CHECK(g.boundaries[0].bounds.max.y == Approx(310).epsilon(1e-3));
+
+    // Airport bounds include the boundary, content bounds do not
+    CHECK(g.bounds.min.x == Approx(-10).margin(1e-2));
+    CHECK(g.bounds.max.y == Approx(310).epsilon(1e-3));
+    CHECK(g.contentBounds.min.x == Approx(0).margin(1e-2));
+    CHECK(g.contentBounds.max.y < 305.0f);
+    CHECK(g.bounds.contains(g.contentBounds.min));
+    CHECK(g.bounds.contains(g.contentBounds.max));
 }

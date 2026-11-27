@@ -7,6 +7,7 @@ aptnav_add_earcut()
 add_library(aptmap STATIC
     src/AirportLocator.cpp
     src/Camera.cpp
+    src/LabelLayout.cpp
     src/MapGeometry.cpp
     src/Projection.cpp
 )

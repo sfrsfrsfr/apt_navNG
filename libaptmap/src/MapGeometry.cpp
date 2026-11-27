@@ -310,6 +310,7 @@ struct Builder {
 
     void build()
     {
+        Bounds boundaryBounds; // added last: contentBounds leaves the boundary out
         for (const auto &b : apt.boundaries) {
             for (Path ring : b.rings) {
                 ring.closed = true;
@@ -318,7 +319,7 @@ struct Builder {
                     pts.push_back(pts.front());
                     Polyline line{std::move(pts), {}};
                     line.bounds = boundsOf(line.points);
-                    g.bounds.add(line.bounds);
+                    boundaryBounds.add(line.bounds);
                     g.boundaries.push_back(std::move(line));
                 }
             }
@@ -346,9 +347,16 @@ struct Builder {
         for (const auto &l : g.lines) {
             g.bounds.add(l.bounds);
         }
+        g.contentBounds = g.bounds;
+        if (boundaryBounds.valid()) {
+            g.bounds.add(boundaryBounds);
+        }
         if (!g.bounds.valid()) {
             g.bounds.add(Vec2{-500, -500});
             g.bounds.add(Vec2{500, 500});
+        }
+        if (!g.contentBounds.valid()) {
+            g.contentBounds = g.bounds; // boundary only (or nothing)
         }
     }
 };

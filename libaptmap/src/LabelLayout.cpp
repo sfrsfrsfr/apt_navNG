@@ -1,0 +1,91 @@
+#include "aptmap/LabelLayout.h"
+
+#include <cmath>
+
+namespace aptmap {
+
+LabelBox LabelLayout::box(Vec2 centre, Vec2 textSize) const
+{
+    const Vec2 pad = padding();
+    const Vec2 half{textSize.x * 0.5f + pad.x, textSize.y * 0.5f + pad.y};
+    return {centre - half, centre + half};
+}
+
+bool LabelLayout::tryPlace(const LabelBox &b)
+{
+    for (const auto &r : placed_) {
+        if (b.min.x < r.max.x && b.max.x > r.min.x && b.min.y < r.max.y && b.max.y > r.min.y) {
+            return false;
+        }
+    }
+    placed_.push_back(b);
+    return true;
+}
+
+LabelFit fitTaxiwayLabels(const MapGeometry &g, const MapLayers &layers, double metresPerPixel, float fontSize,
+                          const TextMeasure &measure)
+{
+    LabelFit fit;
+    if (!layers.taxiwayLabels || g.taxiwayLabels.empty() || !(metresPerPixel > 0.0)) {
+        return fit;
+    }
+    // North up, screen y down; the origin does not matter for overlaps
+    const auto inv = static_cast<float>(1.0 / metresPerPixel);
+    auto screen = [inv](Vec2 p) { return Vec2{p.x * inv, -p.y * inv}; };
+
+    LabelLayout layout(fontSize);
+    auto place = [&](Vec2 centre, const std::string &text) {
+        return !text.empty() && layout.tryPlace(layout.box(centre, measure(text)));
+    };
+
+    // Same order and anchors as drawMap
+    if (layers.runways && layers.runwayLabels) {
+        const float off = runwayLabelOffset(fontSize);
+        for (const auto &r : g.runways) {
+            const Vec2 s0 = screen(r.ends[0]), s1 = screen(r.ends[1]);
+            const Vec2 d = s1 - s0;
+            const float len = length(d);
+            if (len < 1.0f) {
+                continue;
+            }
+            const Vec2 dir = d * (1.0f / len);
+            place(s0 - dir * off, r.names[0]);
+            place(s1 + dir * off, r.names[1]);
+        }
+        for (const auto &h : g.helipads) {
+            place(screen(h.centre), h.name);
+        }
+    }
+    for (const auto &l : g.taxiwayLabels) {
+        if (l.text.empty()) {
+            continue;
+        }
+        if (place(screen(l.pos), l.text)) {
+            ++fit.placed;
+        } else {
+            ++fit.hidden;
+        }
+    }
+    return fit;
+}
+
+double readableMetresPerPixel(const MapGeometry &g, const MapLayers &layers, float fontSize,
+                              const TextMeasure &measure, double maxHidden)
+{
+    constexpr double kCoarsest = 19.9; // drawMap shows taxiway labels below 20 m/px
+    constexpr double kFinest = 0.3;
+    double mpp = kCoarsest;
+    for (; mpp > kFinest; mpp *= 0.9) {
+        const LabelFit fit = fitTaxiwayLabels(g, layers, mpp, fontSize, measure);
+        const int total = fit.placed + fit.hidden;
+        if (total == 0) {
+            return 0.0;
+        }
+        if (fit.hidden <= maxHidden * total) {
+            return mpp;
+        }
+    }
+    return kFinest;
+}
+
+} // namespace aptmap

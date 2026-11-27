@@ -111,6 +111,7 @@ struct MapGeometry {
     std::vector<Label>             taxiwayLabels;  // one per taxiway stretch
     std::vector<StartupShape>      startups;
     Bounds                         bounds;
+    Bounds                         contentBounds;  // bounds without the airport boundary (else = bounds)
 };
 
 struct GeometryOptions {

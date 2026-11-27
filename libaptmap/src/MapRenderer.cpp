@@ -1,5 +1,7 @@
 #include "aptmap/MapRenderer.h"
 
+#include "aptmap/LabelLayout.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -162,12 +164,12 @@ ImU32 lineColour(LineClass c, const MapStyle &st)
     return st.otherLine;
 }
 
-// Greedy label placement: a label is drawn only if its box overlaps no box
-// drawn before it (earlier calls have priority).
+// Greedy label placement (LabelLayout): a label is drawn only if its box
+// overlaps no box drawn before it (earlier calls have priority).
 class LabelPlacer {
 public:
     LabelPlacer(ImDrawList &dl, ImFont *font, float size, ImVec2 vmin, ImVec2 vmax, const MapStyle &st)
-        : dl_(dl), font_(font), size_(size), vmin_(vmin), vmax_(vmax), st_(st)
+        : dl_(dl), font_(font), size_(size), vmin_(vmin), vmax_(vmax), st_(st), layout_(size)
     {
     }
 
@@ -177,21 +179,17 @@ public:
             return false;
         }
         const ImVec2 ts = font_->CalcTextSizeA(size_, FLT_MAX, 0.0f, text.c_str());
-        const float padX = size_ * 0.3f, padY = size_ * 0.1f;
-        const ImVec2 a{centre.x - ts.x * 0.5f - padX, centre.y - ts.y * 0.5f - padY};
-        const ImVec2 b{centre.x + ts.x * 0.5f + padX, centre.y + ts.y * 0.5f + padY};
-        if (b.x < vmin_.x || b.y < vmin_.y || a.x > vmax_.x || a.y > vmax_.y) {
+        const LabelBox b = layout_.box({centre.x, centre.y}, {ts.x, ts.y});
+        if (b.max.x < vmin_.x || b.max.y < vmin_.y || b.min.x > vmax_.x || b.min.y > vmax_.y) {
             return false; // off screen; not counted
         }
-        for (const auto &r : placed_) {
-            if (a.x < r.Max.x && b.x > r.Min.x && a.y < r.Max.y && b.y > r.Min.y) {
-                ++stats.labelsHidden;
-                return false;
-            }
+        if (!layout_.tryPlace(b)) {
+            ++stats.labelsHidden;
+            return false;
         }
-        placed_.emplace_back(a, b);
-        dl_.AddRectFilled(a, b, st_.labelBackground, size_ * 0.2f);
-        dl_.AddText(font_, size_, {a.x + padX, a.y + padY}, textCol, text.c_str());
+        const Vec2 pad = layout_.padding();
+        dl_.AddRectFilled({b.min.x, b.min.y}, {b.max.x, b.max.y}, st_.labelBackground, size_ * 0.2f);
+        dl_.AddText(font_, size_, {b.min.x + pad.x, b.min.y + pad.y}, textCol, text.c_str());
         ++stats.labelsDrawn;
         return true;
     }
@@ -199,16 +197,12 @@ public:
     DrawStats stats;
 
 private:
-    struct Box {
-        ImVec2 Min, Max;
-    };
-
-    ImDrawList       &dl_;
-    ImFont           *font_;
-    float             size_;
-    ImVec2            vmin_, vmax_;
-    const MapStyle   &st_;
-    std::vector<Box>  placed_;
+    ImDrawList     &dl_;
+    ImFont         *font_;
+    float           size_;
+    ImVec2          vmin_, vmax_;
+    const MapStyle &st_;
+    LabelLayout     layout_;
 };
 
 } // namespace
@@ -388,7 +382,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             }
             dx /= len;
             dy /= len;
-            const float off = fontSize * 1.2f;
+            const float off = runwayLabelOffset(fontSize);
             labels.place({s0.x - dx * off, s0.y - dy * off}, r.names[0], st.runwayLabelText);
             labels.place({s1.x + dx * off, s1.y + dy * off}, r.names[1], st.runwayLabelText);
         }

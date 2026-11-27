@@ -17,6 +17,7 @@ add_executable(aptnav_tests
     test_airport_locator.cpp
     test_aptdat_parser.cpp
     test_geometry.cpp
+    test_label_layout.cpp
     test_map_geometry.cpp
     test_scenery_packs.cpp
     test_settings.cpp
