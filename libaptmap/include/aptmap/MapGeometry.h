@@ -62,6 +62,16 @@ struct LineShape {
     Bounds            bounds;
 };
 
+// Taxiway edge lights along a painted line or pavement edge (apt.dat light
+// codes 102 = blue, 106 = red).
+enum class EdgeLight { Blue, Red };
+
+struct LightShape {
+    EdgeLight         colour = EdgeLight::Blue;
+    std::vector<Vec2> points; // polyline the lights stand along
+    Bounds            bounds;
+};
+
 struct Polyline {
     std::vector<Vec2> points;
     Bounds            bounds;
@@ -114,6 +124,7 @@ struct MapGeometry {
     std::vector<RunwayShape>       runways;
     std::vector<HelipadShape>      helipads;
     std::vector<LineShape>         lines;
+    std::vector<LightShape>        edgeLights;     // taxiway edge lights (102 / 106)
     std::vector<TaxiEdgeShape>     taxiEdges;
     std::vector<Label>             taxiwayLabels;  // one per taxiway stretch
     std::vector<StartupShape>      startups;

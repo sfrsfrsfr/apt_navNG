@@ -144,7 +144,9 @@ void MapWindow::buildUi()
         }
     }
 
-    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, settings_.layers, style, marker, trafficMarkers_);
+    aptmap::MapLayers layers = settings_.layers;
+    layers.edgeLights = false; // viewer only: not drawn in the sim
+    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, layers, style, marker, trafficMarkers_);
     aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
 
     // Traffic / parking label after the mouse rests on one for kHoverDelay

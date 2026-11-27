@@ -10,6 +10,7 @@ struct MapLayers {
     bool pavements = true;
     bool runways = true;
     bool lines = true;
+    bool edgeLights = true;     // taxiway edge lights (dots, finer than 4 m/px)
     bool taxiNetwork = false;
     bool runwayLabels = true;
     bool taxiwayLabels = true;

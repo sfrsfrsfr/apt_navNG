@@ -22,6 +22,7 @@ struct MapStyle {
     ImU32 runway, runwaySoft, runwayWater, runwayMarking;
     ImU32 centreline, edge, runwayHold, otherHold, white, otherLine;
     ImU32 taxiEdge, taxiEdgeRunway, taxiEdgeActive;
+    ImU32 edgeLightBlue, edgeLightRed;               // taxiway edge lights
     ImU32 startup;                                   // parking positions without operation type
     ImU32 startupGA, startupAirline, startupCargo, startupMilitary;
     ImU32 parkingLabelBackground;                    // parking hover label (text in the type colour)

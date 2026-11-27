@@ -33,6 +33,8 @@ MapStyle MapStyle::dark()
     s.taxiEdge = IM_COL32(80, 200, 255, 200);
     s.taxiEdgeRunway = IM_COL32(255, 255, 255, 120);
     s.taxiEdgeActive = IM_COL32(255, 80, 80, 220);
+    s.edgeLightBlue = IM_COL32(70, 140, 255, 255);
+    s.edgeLightRed = IM_COL32(255, 70, 60, 255);
     s.startup = IM_COL32(120, 220, 255, 255);          // light blue: no operation type
     s.startupAirline = IM_COL32(100, 225, 120, 255);   // green
     s.startupCargo = IM_COL32(175, 150, 255, 255);     // violet
@@ -327,6 +329,30 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const float minPx = hold ? 1.5f : 1.0f + std::clamp((l.widthM - 0.2f) / 0.9f, 0.0f, 1.0f);
             const float metres = hold ? std::max(l.widthM, 1.5f) : l.widthM;
             polyline(dl, buf, l.points, x, lineColour(l.cls, st), px(metres, minPx, 8.0f));
+        }
+    }
+
+    // Taxiway edge lights: a dot every kEdgeLightSpacingM along each lit line
+    // (X-Plane gives no spacing; real ones stand up to ~60 m apart)
+    if (layers.edgeLights && mpp < 4.0f) {
+        constexpr float kEdgeLightSpacingM = 30.0f;
+        const float r = std::clamp(1.2f / mpp, 1.6f, 3.5f);
+        for (const auto &l : g.edgeLights) {
+            if (!view.intersects(l.bounds)) {
+                continue;
+            }
+            const ImU32 col = l.colour == EdgeLight::Red ? st.edgeLightRed : st.edgeLightBlue;
+            float next = 0.0f; // distance along the line to the next light
+            for (std::size_t i = 0; i + 1 < l.points.size(); ++i) {
+                const Vec2 a = l.points[i], b = l.points[i + 1];
+                const float seg = length(b - a);
+                while (next <= seg) {
+                    const float t = seg > 0.0f ? next / seg : 0.0f;
+                    dl.AddCircleFilled(x(a + (b - a) * t), r, col, 8);
+                    next += kEdgeLightSpacingM;
+                }
+                next -= seg;
+            }
         }
     }
 

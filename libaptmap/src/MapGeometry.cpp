@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <unordered_map>
 
 namespace aptmap {
@@ -206,17 +207,46 @@ struct Builder {
             cur = {};
             open = false;
         };
+        // Edge lights (separate attribute on the same nodes)
+        LightShape light;
+        bool lightOpen = false;
+        auto flushLight = [&] {
+            if (lightOpen && light.points.size() >= 2) {
+                light.bounds = boundsOf(light.points);
+                g.edgeLights.push_back(std::move(light));
+            }
+            light = {};
+            lightOpen = false;
+        };
 
         for (std::size_t i = 0; i < segments; ++i) {
             const auto &a = path.nodes[i];
             const auto &b = path.nodes[(i + 1) % n];
+            const std::optional<EdgeLight> edge = a.lightType == 102   ? std::optional(EdgeLight::Blue)
+                                                  : a.lightType == 106 ? std::optional(EdgeLight::Red)
+                                                                       : std::nullopt;
+            if (a.lineType == 0 && !edge) {
+                flush();
+                flushLight();
+                continue;
+            }
+            const auto pts = flatten(Path{{a, b}, false});
+            if (!edge) {
+                flushLight();
+            } else if (lightOpen && light.colour == *edge) {
+                light.points.insert(light.points.end(), pts.begin() + 1, pts.end());
+            } else {
+                flushLight();
+                light.colour = *edge;
+                light.points = pts;
+                lightOpen = true;
+            }
             if (a.lineType == 0) {
                 flush();
                 continue;
             }
             const LineClass cls = classifyLine(a.lineType);
             const float widthM = lineWidthMetres(a.lineType);
-            const auto pts = flatten(Path{{a, b}, false});
             if (open && cur.cls == cls && cur.widthM == widthM) {
                 cur.points.insert(cur.points.end(), pts.begin() + 1, pts.end());
             } else {
@@ -228,6 +258,7 @@ struct Builder {
             }
         }
         flush();
+        flushLight();
     }
 
     void addPavement(const aptdat::Pavement &pav)
@@ -379,6 +410,9 @@ struct Builder {
         for (const auto &l : g.lines) {
             g.bounds.add(l.bounds);
         }
+        for (const auto &l : g.edgeLights) {
+            g.bounds.add(l.bounds); // light strings may have no paint
+        }
         g.contentBounds = g.bounds;
         if (boundaryBounds.valid()) {
             g.bounds.add(boundaryBounds);
@@ -414,6 +448,9 @@ struct Builder {
             pts.push_back(s.pos);
         }
         for (const auto &l : g.lines) {
+            pts.insert(pts.end(), l.points.begin(), l.points.end());
+        }
+        for (const auto &l : g.edgeLights) {
             pts.insert(pts.end(), l.points.begin(), l.points.end());
         }
         auto corners = [](const Bounds &b) {

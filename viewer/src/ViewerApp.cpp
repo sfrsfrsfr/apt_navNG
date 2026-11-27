@@ -360,6 +360,7 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::Checkbox("Parking", &layers_.startups);
         ImGui::SameLine(width * 0.5f);
         ImGui::Checkbox("Parking names", &layers_.startupLabels);
+        ImGui::Checkbox("Edge lights", &layers_.edgeLights);
     }
 
     if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen)) {

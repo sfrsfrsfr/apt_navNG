@@ -162,6 +162,35 @@ TEST_CASE("geometry: painted lines split by line type, gaps without type", "[map
     CHECK(g.lines[2].points.front().x == Approx(40).epsilon(1e-4));
 }
 
+TEST_CASE("geometry: taxiway edge lights (102 blue, 106 red), also without paint", "[map]")
+{
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XLIT Lights\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "120\n"
+                  "111 0 0 3 102\n"     // edge line + blue lights 0->1
+                  "111 0 %.9f 3 102\n"  // 1->2 (merged)
+                  "111 0 %.9f 3 106\n"  // red lights 2->3
+                  "111 0 %.9f 3\n"      // paint only 3->4
+                  "111 0 %.9f 102\n"    // lights only, no paint 4->5
+                  "115 0 %.9f\n"
+                  "99\n",
+                  10 * kM, 20 * kM, 30 * kM, 40 * kM, 50 * kM);
+    const auto g = buildMapGeometry(parse(text));
+
+    REQUIRE(g.edgeLights.size() == 3);
+    CHECK(g.edgeLights[0].colour == EdgeLight::Blue);
+    CHECK(g.edgeLights[0].points.size() == 3);
+    CHECK(g.edgeLights[1].colour == EdgeLight::Red);
+    CHECK(g.edgeLights[1].points.front().x == Approx(20).epsilon(1e-4));
+    CHECK(g.edgeLights[2].colour == EdgeLight::Blue);
+    CHECK(g.edgeLights[2].points.front().x == Approx(40).epsilon(1e-4));
+    REQUIRE(g.lines.size() == 1);            // the paint 0->4, one edge line
+    CHECK(g.lines[0].points.back().x == Approx(40).epsilon(1e-4));
+    CHECK(g.bounds.max.x == Approx(50).epsilon(1e-3)); // unpainted lights count for the bounds
+}
+
 TEST_CASE("geometry: same line class with different widths is split", "[map]")
 {
     char text[512];
