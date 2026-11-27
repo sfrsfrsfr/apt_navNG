@@ -3,10 +3,10 @@
 // The airport map overlay: a borderless, input-transparent window that shows
 // the current airport and the user aircraft. No UI elements of its own.
 
-#include "HoverDelay.h"
 #include "ImGuiXpWindow.h"
 #include "Settings.h"
 
+#include "aptmap/HoverDelay.h"
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapRenderer.h"
 
@@ -78,11 +78,7 @@ private:
 
     void updateReadableScale();
     void updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec2 viewportSize);
-    // Label (may have several lines) centred above a symbol of `symbolPx` at
-    // screen point `at`, kept inside the window.
-    static void drawHoverLabel(ImDrawList &dl, const aptmap::MapStyle &style, const std::string &text,
-                               aptmap::Vec2 at, float symbolPx, ImU32 outline, ImVec2 viewportSize);
-    HoverDelay                   hover_{kHoverDelay};
+    aptmap::HoverDelay           hover_{kHoverDelay};
     std::optional<double>        readableMpp_;
     int                          airportSerial_ = 0;   // bumped by setAirport
     int                          measuredSerial_ = -1;

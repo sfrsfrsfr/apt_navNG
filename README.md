@@ -141,7 +141,8 @@ Desktop map viewer for developing the map without starting X-Plane.
 build/debug/viewer/aptnav-viewer --root "$HOME/X-Plane 12" EDDM
 ```
 
-Search by ICAO or name in the side panel. Mouse: drag to pan, wheel to zoom, right-drag to rotate.
+Search by ICAO or name in the side panel. Mouse: drag to pan, wheel to zoom, right-drag to rotate;
+resting on a parking position for 1 s shows its label (as in the plugin).
 Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan.
 
 | Option              | Meaning                                                         |
@@ -152,6 +153,7 @@ Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan.
 | `--taxi-network`    | Show the taxi routing network                                   |
 | `--size WxH`        | Window size (default 1400x900)                                  |
 | `--screenshot FILE` | Render in a hidden window, save FILE (binary PPM) and exit      |
+| `--mouse X,Y`       | With `--screenshot`: mouse rests at window point X,Y; waits for hover labels |
 
 ## aptdat-dump
 

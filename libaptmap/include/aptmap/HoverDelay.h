@@ -1,9 +1,9 @@
 #pragma once
 
 // Shows something only after the mouse has rested on the same item for a
-// while. No X-Plane SDK dependency.
+// while (hover labels in the plugin and the viewer). No UI dependency.
 
-namespace aptnav {
+namespace aptmap {
 
 class HoverDelay {
 public:
@@ -27,4 +27,4 @@ private:
     double since_ = 0.0;
 };
 
-} // namespace aptnav
+} // namespace aptmap

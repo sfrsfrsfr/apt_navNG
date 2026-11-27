@@ -12,6 +12,7 @@
 
 #include <optional>
 #include <span>
+#include <string>
 
 namespace aptmap {
 
@@ -47,6 +48,12 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &cam
                   const MapLayers &layers, const MapStyle &style,
                   const std::optional<AircraftMarker> &aircraft = std::nullopt,
                   std::span<const AircraftMarker> traffic = {}, ImFont *font = nullptr, float fontSize = 0.0f);
+
+// Hover label (text may have several lines) centred above a symbol of
+// `symbolPx` at screen point `at` (below it if there is no room), kept inside
+// the viewport; opaque background, `outline` border.
+void drawHoverLabel(ImDrawList &dl, const MapStyle &style, const std::string &text, ImVec2 at, float symbolPx,
+                    ImU32 outline, ImVec2 origin, ImVec2 size);
 
 // Scale bar in the bottom-left corner of the viewport.
 void drawScaleBar(ImDrawList &dl, const Camera &camera, ImVec2 origin, ImVec2 size, const MapStyle &style);

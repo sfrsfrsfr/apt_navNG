@@ -7,6 +7,8 @@
 //     --taxi-network      show the taxi routing network
 //     --size WxH          window size (default 1400x900)
 //     --screenshot FILE   render once the airport is shown, save FILE (.ppm) and exit
+//     --mouse X,Y         with --screenshot: the mouse rests at window point X,Y
+//                         (hover labels); the screenshot waits for the hover delay
 
 #include "ViewerApp.h"
 
@@ -37,6 +39,7 @@ struct Args {
     int                   width = 1400;
     int                   height = 900;
     std::string           screenshot;
+    float                 mouseX = -1.0f, mouseY = -1.0f; // simulated mouse for screenshots; < 0 = none
 };
 
 fs::path defaultRoot()
@@ -79,6 +82,9 @@ bool parseArgs(int argc, char **argv, Args &args)
             const char *v = value();
             if (!v) return false;
             args.screenshot = v;
+        } else if (a == "--mouse") {
+            const char *v = value();
+            if (!v || std::sscanf(v, "%f,%f", &args.mouseX, &args.mouseY) != 2) return false;
         } else if (a == "-h" || a == "--help" || a.starts_with("--")) {
             return false;
         } else {
@@ -143,7 +149,7 @@ int main(int argc, char **argv)
     Args args;
     if (!parseArgs(argc, argv, args)) {
         std::cerr << "usage: aptnav-viewer [--root DIR] [--heading DEG] [--mpp M] [--taxi-network]\n"
-                     "                     [--size WxH] [--screenshot FILE.ppm] [ICAO]\n";
+                     "                     [--size WxH] [--screenshot FILE.ppm [--mouse X,Y]] [ICAO]\n";
         return 2;
     }
 
@@ -184,6 +190,7 @@ int main(int argc, char **argv)
     {
         viewer::ViewerApp app(args.view);
         int settledFrames = 0;
+        double settledAt = 0.0;
 
         while (!glfwWindowShouldClose(window)) {
             if (args.screenshot.empty()) {
@@ -194,6 +201,9 @@ int main(int argc, char **argv)
 
             ImGui_ImplOpenGL3_NewFrame();
             ImGui_ImplGlfw_NewFrame();
+            if (args.mouseX >= 0.0f && !args.screenshot.empty()) {
+                ImGui::GetIO().AddMousePosEvent(args.mouseX, args.mouseY);
+            }
             ImGui::NewFrame();
             app.frame();
             ImGui::Render();
@@ -205,7 +215,12 @@ int main(int argc, char **argv)
             glClear(GL_COLOR_BUFFER_BIT);
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
-            if (!args.screenshot.empty() && app.settled() && ++settledFrames >= 3) {
+            // With a simulated mouse, also wait past the 1 s hover delay
+            if (app.settled() && settledFrames++ == 0) {
+                settledAt = glfwGetTime();
+            }
+            const bool waited = args.mouseX < 0.0f || glfwGetTime() - settledAt >= 1.3;
+            if (!args.screenshot.empty() && settledFrames >= 3 && waited) {
                 if (!app.error().empty()) {
                     std::cerr << app.error() << "\n";
                     exitCode = 1;

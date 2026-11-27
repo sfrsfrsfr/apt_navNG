@@ -45,25 +45,6 @@ void MapWindow::updateReadableScale()
     }
 }
 
-void MapWindow::drawHoverLabel(ImDrawList &dl, const aptmap::MapStyle &style, const std::string &text,
-                               aptmap::Vec2 at, float symbolPx, ImU32 outline, ImVec2 viewportSize)
-{
-    const float half = symbolPx * 0.5f;
-    const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
-    const float padX = ImGui::GetFontSize() * 0.3f, padY = ImGui::GetFontSize() * 0.1f;
-    const float w = ts.x + 2 * padX, h = ts.y + 2 * padY;
-    float x0 = at.x - w * 0.5f, y0 = at.y - half - 4.0f - h;
-    if (y0 < 2.0f) {
-        y0 = at.y + half + 4.0f; // no room above: below the symbol
-    }
-    x0 = std::clamp(x0, 2.0f, std::max(2.0f, viewportSize.x - w - 2.0f));
-    y0 = std::clamp(y0, 2.0f, std::max(2.0f, viewportSize.y - h - 2.0f));
-    const ImU32 background = style.labelBackground | IM_COL32_A_MASK; // opaque, whatever the transparency
-    dl.AddRectFilled({x0, y0}, {x0 + w, y0 + h}, background, padY * 2.0f);
-    dl.AddRect({x0, y0}, {x0 + w, y0 + h}, outline, padY * 2.0f);
-    dl.AddText({x0 + padX, y0 + padY}, style.runwayLabelText, text.c_str());
-}
-
 void MapWindow::updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec2 viewportSize)
 {
     // Aircraft are drawn on top of parking positions, so they win
@@ -95,12 +76,14 @@ void MapWindow::updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec
             std::snprintf(hex, sizeof hex, "%06X", static_cast<unsigned>(a.modeS) & 0xFFFFFFu);
             text = hex; // nothing else known: the mode-S id
         }
-        drawHoverLabel(dl, style, text, camera_.toScreen(m.pos, vsize),
-                       aptmap::aircraftSymbolPx(m, camera_.metresPerPixel), style.trafficOutline, viewportSize);
+        const aptmap::Vec2 at = camera_.toScreen(m.pos, vsize);
+        aptmap::drawHoverLabel(dl, style, text, {at.x, at.y}, aptmap::aircraftSymbolPx(m, camera_.metresPerPixel),
+                               style.trafficOutline, {0, 0}, viewportSize);
     } else {
         const auto &s = geometry_->startups[static_cast<std::size_t>(parking)];
-        drawHoverLabel(dl, style, aptmap::parkingLabel(s), camera_.toScreen(s.pos, vsize),
-                       aptmap::parkingSymbolPx(camera_.metresPerPixel), style.startup, viewportSize);
+        const aptmap::Vec2 at = camera_.toScreen(s.pos, vsize);
+        aptmap::drawHoverLabel(dl, style, aptmap::parkingLabel(s), {at.x, at.y},
+                               aptmap::parkingSymbolPx(camera_.metresPerPixel), style.startup, {0, 0}, viewportSize);
     }
 }
 

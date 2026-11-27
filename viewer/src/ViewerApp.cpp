@@ -314,6 +314,13 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
     drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
     aptmap::drawScaleBar(dl, camera_, origin, size, style_);
     aptmap::drawNorthArrow(dl, camera_, origin, size, style_);
+    // Parking label after the mouse rests on a parking position for 1 s
+    if (hover_.update(hoverParking_ >= 0 ? hoverParking_ + 1 : 0, ImGui::GetTime())) {
+        const auto &s = geometry_.startups[static_cast<std::size_t>(hoverParking_)];
+        const aptmap::Vec2 at = camera_.toScreen(s.pos, toVec(size));
+        aptmap::drawHoverLabel(dl, style_, aptmap::parkingLabel(s), {origin.x + at.x, origin.y + at.y},
+                               aptmap::parkingSymbolPx(camera_.metresPerPixel), style_.startup, origin, size);
+    }
     if (!hoverText_.empty()) {
         const ImVec2 ts = ImGui::CalcTextSize(hoverText_.c_str());
         const float pad = ImGui::GetFontSize() * 0.5f;
@@ -330,6 +337,7 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
     const bool inside = mouse.x >= 0 && mouse.y >= 0 && mouse.x < size.x && mouse.y < size.y;
 
     hoverText_.clear();
+    hoverParking_ = -1;
     if (inside && !io.WantCaptureMouse) {
         if (io.MouseWheel != 0.0f) {
             camera_.zoomAt(mouse, std::pow(1.25, io.MouseWheel), vsize);
@@ -344,6 +352,9 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
         char buf[64];
         std::snprintf(buf, sizeof buf, "%.5f %.5f", geo.lat, geo.lon);
         hoverText_ = buf;
+        if (layers_.startups && !ImGui::IsAnyMouseDown()) {
+            hoverParking_ = aptmap::parkingAt(geometry_.startups, camera_, vsize, mouse);
+        }
     }
 
     if (!io.WantCaptureKeyboard) {

@@ -1,4 +1,4 @@
-#include "HoverDelay.h"
+#include "aptmap/HoverDelay.h"
 #include "aptmap/MapSymbols.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -7,7 +7,6 @@
 #include <vector>
 
 using namespace aptmap;
-using aptnav::HoverDelay;
 
 TEST_CASE("hover: aircraft hit test uses the drawn symbol size", "[hover]")
 {

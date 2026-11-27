@@ -425,6 +425,25 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     return labels.stats;
 }
 
+void drawHoverLabel(ImDrawList &dl, const MapStyle &style, const std::string &text, ImVec2 at, float symbolPx,
+                    ImU32 outline, ImVec2 origin, ImVec2 size)
+{
+    const float half = symbolPx * 0.5f;
+    const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
+    const float padX = ImGui::GetFontSize() * 0.3f, padY = ImGui::GetFontSize() * 0.1f;
+    const float w = ts.x + 2 * padX, h = ts.y + 2 * padY;
+    float x0 = at.x - w * 0.5f, y0 = at.y - half - 4.0f - h;
+    if (y0 < origin.y + 2.0f) {
+        y0 = at.y + half + 4.0f; // no room above: below the symbol
+    }
+    x0 = std::clamp(x0, origin.x + 2.0f, std::max(origin.x + 2.0f, origin.x + size.x - w - 2.0f));
+    y0 = std::clamp(y0, origin.y + 2.0f, std::max(origin.y + 2.0f, origin.y + size.y - h - 2.0f));
+    const ImU32 background = style.labelBackground | IM_COL32_A_MASK; // opaque, whatever the transparency
+    dl.AddRectFilled({x0, y0}, {x0 + w, y0 + h}, background, padY * 2.0f);
+    dl.AddRect({x0, y0}, {x0 + w, y0 + h}, outline, padY * 2.0f);
+    dl.AddText({x0 + padX, y0 + padY}, style.runwayLabelText, text.c_str());
+}
+
 void drawScaleBar(ImDrawList &dl, const Camera &cam, ImVec2 origin, ImVec2 size, const MapStyle &st)
 {
     // Largest 1/2/5 x 10^n metres that fits in ~120 px
