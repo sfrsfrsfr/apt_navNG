@@ -344,14 +344,19 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     }
 
     if (layers.startups && mpp < kParkingMaxMetresPerPixel) {
+        const bool arrows = mpp < kParkingArrowMaxMetresPerPixel;
         const float len = parkingSymbolPx(mpp);
         for (const auto &s : g.startups) {
             if (!view.contains(s.pos)) {
                 continue;
             }
+            const ImVec2 p = x(s.pos);
+            if (!arrows) {
+                dl.AddCircleFilled(p, len * 0.5f, parkingColour(st, s.use), 8); // zoomed out: dot
+                continue;
+            }
             // Small arrow pointing in the parking heading
             const float h = (s.headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
-            const ImVec2 p = x(s.pos);
             const ImVec2 fwd{std::sin(h), -std::cos(h)};
             const ImVec2 side{-fwd.y, fwd.x};
             const ImVec2 tip{p.x + fwd.x * len * 0.6f, p.y + fwd.y * len * 0.6f};

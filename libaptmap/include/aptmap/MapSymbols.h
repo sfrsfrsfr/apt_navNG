@@ -26,10 +26,14 @@ float aircraftSymbolPx(const AircraftMarker &aircraft, double metresPerPixel);
 // nearest one if several; -1 if none.
 int aircraftAt(std::span<const AircraftMarker> aircraft, const Camera &camera, Vec2 viewportSize, Vec2 point);
 
-// Parking position symbols are drawn below this scale only.
-constexpr double kParkingMaxMetresPerPixel = 4.0;
+// Parking positions are drawn below kParkingMaxMetresPerPixel only: as
+// arrows (parking heading) below kParkingArrowMaxMetresPerPixel, coarser as
+// small dots (arrows would merge on busy aprons).
+constexpr double kParkingArrowMaxMetresPerPixel = 4.0;
+constexpr double kParkingMaxMetresPerPixel = 8.0;
 
-// Length in screen pixels of a parking position symbol at `metresPerPixel`.
+// Size in screen pixels of a parking position symbol at `metresPerPixel`
+// (arrow length, or dot diameter).
 float parkingSymbolPx(double metresPerPixel);
 
 // Index of the parking position whose symbol is under `point` (as

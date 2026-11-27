@@ -29,6 +29,9 @@ int aircraftAt(std::span<const AircraftMarker> aircraft, const Camera &camera, V
 
 float parkingSymbolPx(double metresPerPixel)
 {
+    if (!(metresPerPixel < kParkingArrowMaxMetresPerPixel)) {
+        return 4.0f; // dot
+    }
     return std::clamp(12.0f / static_cast<float>(metresPerPixel), 5.0f, 40.0f);
 }
 

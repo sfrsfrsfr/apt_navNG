@@ -64,7 +64,12 @@ TEST_CASE("hover: parking hit test only where the symbols are drawn", "[hover]")
     cam.metresPerPixel = 0.1; // 40 px symbol (maximum): within 24 px
     CHECK(parkingSymbolPx(cam.metresPerPixel) == 40.0f);
     CHECK(parkingAt(parking, cam, vp, {223, 150}) == 0);
-    cam.metresPerPixel = 4.0; // symbols not drawn
+    cam.metresPerPixel = 6.0; // dots: still hit within 8 px (the other one is 8 px away now)
+    CHECK(parkingSymbolPx(cam.metresPerPixel) == 4.0f);
+    const std::span<const StartupShape> first(parking.data(), 1);
+    CHECK(parkingAt(first, cam, vp, {207, 150}) == 0);
+    CHECK(parkingAt(first, cam, vp, {209, 150}) == -1);
+    cam.metresPerPixel = 8.0; // not drawn
     CHECK(parkingAt(parking, cam, vp, {200, 150}) == -1);
 }
 
