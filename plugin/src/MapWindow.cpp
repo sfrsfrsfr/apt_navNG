@@ -4,7 +4,10 @@
 
 #include <imgui.h>
 
+#include <XPLMProcessing.h>
+
 #include <algorithm>
+#include <cstdio>
 
 namespace aptnav {
 
@@ -40,6 +43,52 @@ void MapWindow::updateReadableScale()
     if (readableListener_) {
         readableListener_();
     }
+}
+
+void MapWindow::drawHoverLabel(ImDrawList &dl, const aptmap::MapStyle &style, const std::string &text,
+                               aptmap::Vec2 at, float symbolPx, ImU32 outline, ImVec2 viewportSize)
+{
+    const float half = symbolPx * 0.5f;
+    const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
+    const float padX = ImGui::GetFontSize() * 0.3f, padY = ImGui::GetFontSize() * 0.1f;
+    const float w = ts.x + 2 * padX, h = ts.y + 2 * padY;
+    float x0 = at.x - w * 0.5f, y0 = at.y - half - 4.0f - h;
+    if (y0 < 2.0f) {
+        y0 = at.y + half + 4.0f; // no room above: below the symbol
+    }
+    x0 = std::clamp(x0, 2.0f, std::max(2.0f, viewportSize.x - w - 2.0f));
+    y0 = std::clamp(y0, 2.0f, std::max(2.0f, viewportSize.y - h - 2.0f));
+    const ImU32 background = style.labelBackground | IM_COL32_A_MASK; // opaque, whatever the transparency
+    dl.AddRectFilled({x0, y0}, {x0 + w, y0 + h}, background, padY * 2.0f);
+    dl.AddRect({x0, y0}, {x0 + w, y0 + h}, outline, padY * 2.0f);
+    dl.AddText({x0 + padX, y0 + padY}, style.runwayLabelText, text.c_str());
+}
+
+void MapWindow::updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec2 viewportSize)
+{
+    const aptmap::Vec2 vsize{viewportSize.x, viewportSize.y};
+    int traffic = -1;
+    float mx, my;
+    if (mousePosition(mx, my)) {
+        traffic = aptmap::aircraftAt(trafficMarkers_, camera_, vsize, {mx, my});
+    }
+    const int id = traffic >= 0 ? traffic_[static_cast<std::size_t>(traffic)].modeS : 0;
+    if (!hover_.update(id, XPLMGetElapsedTime())) {
+        return;
+    }
+    const auto &a = traffic_[static_cast<std::size_t>(traffic)];
+    const auto &m = trafficMarkers_[static_cast<std::size_t>(traffic)];
+    std::string text = a.callsign;
+    if (!a.icaoType.empty()) {
+        text += (text.empty() ? "" : "  ") + a.icaoType;
+    }
+    if (text.empty()) {
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%06X", static_cast<unsigned>(a.modeS) & 0xFFFFFFu);
+        text = hex; // nothing else known: the mode-S id
+    }
+    drawHoverLabel(dl, style, text, camera_.toScreen(m.pos, vsize),
+                   aptmap::aircraftSymbolPx(m, camera_.metresPerPixel), style.trafficOutline, viewportSize);
 }
 
 void MapWindow::buildUi()
@@ -97,6 +146,9 @@ void MapWindow::buildUi()
 
     aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, settings_.layers, style, marker, trafficMarkers_);
     aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
+
+    // Traffic label after the mouse rests on an aircraft for kHoverDelay
+    updateHover(dl, style, size);
 
     // Airport name in the top-left corner
     if (!title_.empty()) {

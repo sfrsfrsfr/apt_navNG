@@ -52,6 +52,11 @@ protected:
     // follows the content (from the next frame on), at most the screen height;
     // the user can then only change the width.
     void fitHeightToContent();
+    // Mouse position in window pixels (x right, y down from the top-left
+    // corner) if the mouse is over this window; works without accepting input.
+    // Once X-Plane has reported the cursor over this window, a covering window
+    // (where X-Plane reports it elsewhere) counts as not over.
+    bool mousePosition(float &x, float &y) const;
 
 private:
     static void drawCb(XPLMWindowID, void *ref);
@@ -81,6 +86,9 @@ private:
     float         fitHeight_ = 0.0f; // content height requested this frame; 0 = none
     int           limitHeight_ = 0;  // height the resizing limits are pinned to
     bool          fitted_ = false;   // first fit keeps the window centre, later ones the top
+    bool          cursorSeen_ = false; // X-Plane has called the cursor callback for this window
+    float         cursorTime_ = -1.0f; // last cursor callback (elapsed time) and its position
+    int           cursorX_ = 0, cursorY_ = 0;
     struct StencilState {          // GL state changed by the corner mask (GLboolean / GLint)
         unsigned char enabled = 0, colorMask[4]{};
         int           func = 0, ref = 0, valueMask = 0, fail = 0, zFail = 0, zPass = 0, writeMask = 0, clear = 0;

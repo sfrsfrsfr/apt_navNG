@@ -25,7 +25,8 @@ public:
     // never clear it after take-off).
     static constexpr double kMaxGroundHeightM = 50.0;
 
-    // Fills `out` with the active targets that are on the ground: weight on
+    // Fills `out` with the active targets that are on the ground (with mode-S
+    // id, callsign and type where the traffic source sets them): weight on
     // wheels set and at most kMaxGroundHeightM above `groundElevationM` (the
     // airport elevation; NaN = no height check). Main thread only; cheap
     // enough for every frame.
@@ -40,7 +41,13 @@ private:
     std::array<XPLMDataRef, kSlots> lonRef_{};
     std::array<XPLMDataRef, kSlots> eleRef_{}; // metres above sea level
 
+    XPLMDataRef flightIdRef_ = nullptr; // byte[64 * 8] callsigns
+    XPLMDataRef icaoTypeRef_ = nullptr; // byte[64 * 8] ICAO aircraft types
+    static constexpr int kNameBytes = 8;
+
     std::array<int, kSlots>   modeS_{};
+    std::array<char, kSlots * kNameBytes> flightId_{};
+    std::array<char, kSlots * kNameBytes> icaoType_{};
     std::array<int, kSlots>   wow_{};
     std::array<float, kSlots> psi_{};
 };

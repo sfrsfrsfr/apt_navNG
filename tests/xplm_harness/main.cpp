@@ -7,7 +7,8 @@
 // Test mode (default) checks: start/enable, background indexing, airport
 // detection, map rendering, snap commands, settings window (height fits
 // the content as sections open and close), auto-close
-// when airborne out of range, auto show after landing, settings saved on stop.
+// when airborne out of range, auto show after landing, traffic hover label,
+// settings saved on stop.
 //
 // --preview FILE.png: only opens the settings window (default settings) and
 // saves it as a PNG, then exits.
@@ -150,6 +151,10 @@ XPLM_API int XPLMGetDatai(XPLMDataRef r) { return static_cast<int>(static_cast<D
 
 XPLM_API int XPLMGetDatavi(XPLMDataRef r, int *out, int offset, int max) { return getArray(r, out, offset, max); }
 XPLM_API int XPLMGetDatavf(XPLMDataRef r, float *out, int offset, int max) { return getArray(r, out, offset, max); }
+XPLM_API int XPLMGetDatab(XPLMDataRef r, void *out, int offset, int max)
+{
+    return getArray(r, static_cast<char *>(out), offset, max);
+}
 
 XPLM_API XPLMCommandRef XPLMCreateCommand(const char *name, const char *)
 {
@@ -682,6 +687,55 @@ int main(int argc, char **argv)
         expect(differingPixels(none, ground) > 50, "multiplayer aircraft on the ground is drawn (" +
                                                        std::to_string(differingPixels(none, ground)) + " pixels)");
         screenshot(win, g_work + "/3_traffic.ppm");
+
+        // Hover label: the mouse rests on the aircraft (centre of the pixels
+        // its symbol changed) for the 1 s delay
+        {
+            auto &flightId = ref("sim/cockpit2/tcas/targets/flight_id").array;
+            auto &icaoType = ref("sim/cockpit2/tcas/targets/icao_type").array;
+            flightId.assign(64 * 8, 0);
+            icaoType.assign(64 * 8, 0);
+            const std::string callsign = "DLH4AB", type = "A320";
+            for (std::size_t i = 0; i < callsign.size(); ++i) flightId[8 + i] = callsign[i];
+            for (std::size_t i = 0; i < type.size(); ++i) icaoType[8 + i] = type[i];
+
+            double sx = 0, sy = 0;
+            std::size_t n = 0;
+            for (int y = 0; y < h; ++y) {
+                for (int x = 0; x < w; ++x) {
+                    const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 3;
+                    if (none[i] != ground[i] || none[i + 1] != ground[i + 1] || none[i + 2] != ground[i + 2]) {
+                        sx += x;
+                        sy += y;
+                        ++n;
+                    }
+                }
+            }
+            // framebuffer (bottom row first) -> global boxels
+            g_mouseX = static_cast<int>(sx / static_cast<double>(n) * kScreenW / w);
+            g_mouseY = static_cast<int>(sy / static_cast<double>(n) * kScreenH / h);
+            drawFrame(win);
+            expect(differingPixels(ground, readPixels(win, w, h)) == 0, "no traffic label right after the mouse arrives");
+            const double until = now() + 0.6;
+            while (now() < until) {
+                drawFrame(win);
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            drawFrame(win);
+            expect(differingPixels(ground, readPixels(win, w, h)) == 0, "no traffic label after 0.6 s");
+            const double until2 = now() + 0.6;
+            while (now() < until2) {
+                drawFrame(win);
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            drawFrame(win);
+            const std::size_t labelPixels = differingPixels(ground, readPixels(win, w, h));
+            expect(labelPixels > 200, "traffic label after resting 1 s on the aircraft (" + std::to_string(labelPixels) + " pixels)");
+            screenshot(win, g_work + "/3b_traffic_hover.ppm");
+            g_mouseX = g_mouseY = -10000;
+            drawFrame(win);
+            expect(differingPixels(ground, readPixels(win, w, h)) == 0, "traffic label gone when the mouse leaves");
+        }
 
         wow[1] = 0; // airborne
         drawFrame(win);

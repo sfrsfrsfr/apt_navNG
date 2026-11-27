@@ -3,6 +3,7 @@
 // Draws MapGeometry into a Dear ImGui draw list. Used by the desktop viewer
 // and (later) the X-Plane plugin window, so it must not depend on GLFW/GL.
 
+#include "aptmap/MapSymbols.h"
 #include "aptmap/Camera.h"
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapLayers.h"
@@ -33,13 +34,6 @@ struct MapStyle {
     // Copy with alpha set from two opacities (0..1): `background` for the map
     // background; `surfaces` for pavements, runways, helipads and label backgrounds.
     MapStyle withOpacity(float background, float surfaces) const;
-};
-
-// Aircraft symbol (optional): position in local metres and true heading.
-struct AircraftMarker {
-    Vec2  pos;
-    float headingDeg = 0.0f;
-    float lengthM = 30.0f;
 };
 
 struct DrawStats {

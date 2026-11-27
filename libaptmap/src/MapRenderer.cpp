@@ -360,7 +360,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     // Aircraft symbol: arrow split along the centreline into a lit left half and
     // a shaded right half ("3D" ridge), with a dark edge.
     auto drawAircraft = [&](const AircraftMarker &a, ImU32 lit, ImU32 shade, ImU32 edge) {
-        const float len = px(a.lengthM, 14.0f, 400.0f);
+        const float len = aircraftSymbolPx(a, cam.metresPerPixel);
         const float h = (a.headingDeg - static_cast<float>(cam.headingUpDeg)) * kDeg;
         const ImVec2 p = x(a.pos);
         const ImVec2 f{std::sin(h), -std::cos(h)}, sd{-f.y, f.x};

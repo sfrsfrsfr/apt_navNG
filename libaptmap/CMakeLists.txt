@@ -5,6 +5,7 @@ include(ThirdParty)
 aptnav_add_earcut()
 
 add_library(aptmap STATIC
+    src/MapSymbols.cpp
     src/AirportLocator.cpp
     src/Camera.cpp
     src/LabelLayout.cpp

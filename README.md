@@ -55,8 +55,11 @@ the settings window.
   `sim/cockpit2/tcas/targets/...`; positions are read every frame. Airborne
   traffic is not shown: weight on wheels must be set and the aircraft at most
   50 m above the airport elevation (some traffic sources never clear the
-  on-ground flag). Layer "Multiplayer" switches them off.
-
+  on-ground flag). Layer "Multiplayer" switches them off. Resting the mouse on
+  another aircraft for 1 s shows its callsign and type (TCAS `flight_id` /
+  `icao_type`; the mode-S id if the traffic source sets neither). The map still
+  lets clicks through: the mouse position is polled, and once X-Plane reports
+  the cursor over the map, a window covering it hides the label.
 - **Airport detection** (once per second): the airport whose area contains the
   aircraft (boundary, else the outline of its pavements/runways/taxiways), else
   the nearest one within 1 NM. When the aircraft leaves that range airborne, the
@@ -108,7 +111,7 @@ Commands (assign keys in X-Plane's keyboard settings):
 top of a real OpenGL context and runs a scripted session (indexing, airport
 detection, rendering, snap commands, enlarged map, settings window (height
 fitted to the sections opened by simulated clicks), auto-close,
-auto show after landing, settings saved), writing screenshots to the work directory:
+auto show after landing, traffic hover label, settings saved), writing screenshots to the work directory:
 
 ```bash
 build/debug/tests/xplm_harness/xplm-harness build/debug/AptNavNG/lin_x64/AptNavNG.xpl \

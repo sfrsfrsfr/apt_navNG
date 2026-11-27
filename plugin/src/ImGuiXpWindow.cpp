@@ -208,9 +208,36 @@ void ImGuiXpWindow::keyCb(XPLMWindowID, char key, XPLMKeyFlags flags, char vkey,
     }
 }
 
-XPLMCursorStatus ImGuiXpWindow::cursorCb(XPLMWindowID, int, int, void *)
+XPLMCursorStatus ImGuiXpWindow::cursorCb(XPLMWindowID, int x, int y, void *ref)
 {
+    // X-Plane asks only the topmost window under the mouse
+    auto *self = static_cast<ImGuiXpWindow *>(ref);
+    self->cursorSeen_ = true;
+    self->cursorTime_ = XPLMGetElapsedTime();
+    self->cursorX_ = x;
+    self->cursorY_ = y;
     return xplm_CursorDefault;
+}
+
+bool ImGuiXpWindow::mousePosition(float &x, float &y) const
+{
+    int l, t, r, b, mx, my;
+    XPLMGetWindowGeometry(window_, &l, &t, &r, &b);
+    XPLMGetMouseLocationGlobal(&mx, &my);
+    if (mx < l || mx >= r || my <= b || my > t) {
+        return false;
+    }
+    if (cursorSeen_) {
+        // Over this window if X-Plane reported it here recently, or the mouse
+        // has not moved since (the callback may only come on movement)
+        const bool recent = XPLMGetElapsedTime() - cursorTime_ < 0.25f;
+        if (!recent && (mx != cursorX_ || my != cursorY_)) {
+            return false;
+        }
+    }
+    x = static_cast<float>(mx - l);
+    y = static_cast<float>(t - my);
+    return true;
 }
 
 int ImGuiXpWindow::mouseButton(int x, int y, XPLMMouseStatus status, int button)

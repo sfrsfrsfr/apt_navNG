@@ -3,6 +3,7 @@
 // The airport map overlay: a borderless, input-transparent window that shows
 // the current airport and the user aircraft. No UI elements of its own.
 
+#include "HoverDelay.h"
 #include "ImGuiXpWindow.h"
 #include "Settings.h"
 
@@ -20,11 +21,16 @@ struct AircraftState {
     aptdat::LatLon position;
     float          headingDeg = 0.0f; // true heading
     bool           onGround = true;
+    // Other aircraft only (TCAS targets)
+    int            modeS = 0;         // 24-bit mode-S id, unique per aircraft
+    std::string    callsign;          // flight id, may be empty
+    std::string    icaoType;          // e.g. "A320", may be empty
 };
 
 class MapWindow : public ImGuiXpWindow {
 public:
     static constexpr double kFitMargin = 0.03; // whole-airport view: margin per side (fraction)
+    static constexpr double kHoverDelay = 1.0;  // seconds before a traffic label shows
 
     MapWindow(const WindowParams &params, const Settings &settings);
 
@@ -38,7 +44,8 @@ public:
     void setAircraftSource(AircraftSource source) { aircraftSource_ = std::move(source); }
 
     // Other aircraft to show (already filtered, e.g. on the ground only);
-    // also called every frame.
+    // also called every frame. Resting the mouse on one for kHoverDelay
+    // seconds shows its callsign and type.
     using TrafficSource = std::function<void(std::vector<AircraftState> &)>;
     void setTrafficSource(TrafficSource source) { trafficSource_ = std::move(source); }
 
@@ -69,6 +76,12 @@ private:
     bool                         fitAirport_ = false;
 
     void updateReadableScale();
+    void updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec2 viewportSize);
+    // Label (may have several lines) centred above a symbol of `symbolPx` at
+    // screen point `at`, kept inside the window.
+    static void drawHoverLabel(ImDrawList &dl, const aptmap::MapStyle &style, const std::string &text,
+                               aptmap::Vec2 at, float symbolPx, ImU32 outline, ImVec2 viewportSize);
+    HoverDelay                   hover_{kHoverDelay};
     std::optional<double>        readableMpp_;
     int                          airportSerial_ = 0;   // bumped by setAirport
     int                          measuredSerial_ = -1;
