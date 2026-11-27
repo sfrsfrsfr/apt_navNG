@@ -97,6 +97,17 @@ void ViewerApp::loadAirport(const aptdat::IndexedAirport &entry)
     }
     geometry_ = aptmap::buildMapGeometry(*apt);
     airport_ = std::move(apt);
+    // Relative to the X-Plane folder where possible ("Custom Scenery/.../apt.dat");
+    // the default airports just "Global Scenery"
+    const std::filesystem::path &file = index_.files()[entry.fileIndex];
+    const std::filesystem::path rel = file.lexically_relative(options_.xplaneRoot);
+    if (rel.empty() || *rel.begin() == "..") {
+        sourceFile_ = file.generic_string();
+    } else if (*rel.begin() == "Global Scenery") {
+        sourceFile_ = "Global Scenery";
+    } else {
+        sourceFile_ = rel.generic_string();
+    }
     fitPending_ = true;
     drawMs_ = 0.0; // new airport: start the average afresh
 }
@@ -314,6 +325,15 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
     drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
     aptmap::drawScaleBar(dl, camera_, origin, size, style_);
     aptmap::drawNorthArrow(dl, camera_, origin, size, style_);
+    // Source apt.dat in the top-left corner
+    if (!sourceFile_.empty()) {
+        const float pad = ImGui::GetFontSize() * 0.35f;
+        const ImVec2 ts = ImGui::CalcTextSize(sourceFile_.c_str());
+        const ImVec2 p{origin.x + pad, origin.y + pad};
+        dl.AddRectFilled({p.x - pad * 0.6f, p.y - pad * 0.3f}, {p.x + ts.x + pad * 0.6f, p.y + ts.y + pad * 0.3f},
+                         style_.labelBackground, pad * 0.5f);
+        dl.AddText(p, style_.runwayLabelText, sourceFile_.c_str());
+    }
     // Parking label after the mouse rests on a parking position for 1 s
     if (hover_.update(hoverParking_ >= 0 ? hoverParking_ + 1 : 0, ImGui::GetTime())) {
         const auto &s = geometry_.startups[static_cast<std::size_t>(hoverParking_)];

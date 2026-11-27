@@ -75,6 +75,7 @@ private:
     bool                           initialAirportDone_ = false;
     std::string                    error_;
     std::string                    hoverText_;
+    std::string                    sourceFile_;          // apt.dat the airport came from (shown on the map)
     int                            hoverParking_ = -1;   // parking position under the mouse this frame
     aptmap::HoverDelay             hover_{1.0};          // its label shows after resting 1 s
 };
