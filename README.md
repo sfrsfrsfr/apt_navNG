@@ -100,7 +100,9 @@ the settings window.
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): auto show
   after landing (and its map size), window size, enlarged size max, snap margin, background transparency, surface & label transparency
   (0 % = solid; stored as `*_opacity` in the file), whole
-  airport or follow aircraft (with zoom), heading up, map layers.
+  airport or follow aircraft (with zoom), heading up, map layers: separate sets for the normal
+  and the enlarged map (`layer_*` / `enlarged_layer_*`; "Layers of" selects which set the
+  settings window edits).
 
 Commands (assign keys in X-Plane's keyboard settings):
 

@@ -42,7 +42,8 @@ struct Settings {
     float    followMetresPerPixel = 1.0f;
     bool     headingUp = false;
 
-    aptmap::MapLayers layers;
+    aptmap::MapLayers layers;          // normal map
+    aptmap::MapLayers enlargedLayers;  // enlarged map (toggle_size)
 
     // Brings every value into its valid range.
     void clamp();

@@ -53,7 +53,7 @@ void MapWindow::updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec
     float mx, my;
     if (mousePosition(mx, my)) {
         traffic = aptmap::aircraftAt(trafficMarkers_, camera_, vsize, {mx, my});
-        if (traffic < 0 && settings_.layers.startups) {
+        if (traffic < 0 && layers().startups) {
             parking = aptmap::parkingAt(geometry_->startups, camera_, vsize, {mx, my});
         }
     }
@@ -131,22 +131,22 @@ void MapWindow::buildUi()
         camera_.metresPerPixel = settings_.followMetresPerPixel;
     } else {
         // Without the boundary when enlarged (the window is sized for that) or when it is hidden
-        const bool withBoundary = !fitAirport_ && settings_.layers.boundary;
+        const bool withBoundary = !fitAirport_ && layers().boundary;
         camera_.fit(withBoundary ? geometry_->outline : geometry_->contentOutline, vsize, kFitMargin);
     }
 
     // Other aircraft (read every frame, like the user aircraft)
     trafficMarkers_.clear();
-    if (settings_.layers.traffic && trafficSource_) {
+    if (layers().traffic && trafficSource_) {
         trafficSource_(traffic_);
         for (const auto &t : traffic_) {
             trafficMarkers_.push_back({geometry_->projection.toLocal(t.position), t.headingDeg, 30.0f});
         }
     }
 
-    aptmap::MapLayers layers = settings_.layers;
-    layers.edgeLights = false; // viewer only: not drawn in the sim
-    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, layers, style, marker, trafficMarkers_);
+    aptmap::MapLayers shown = layers(); // normal or enlarged map
+    shown.edgeLights = false;           // viewer only: not drawn in the sim
+    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, shown, style, marker, trafficMarkers_);
     aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
 
     // Traffic / parking label after the mouse rests on one for kHoverDelay

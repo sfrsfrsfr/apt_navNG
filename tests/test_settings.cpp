@@ -41,6 +41,8 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.layers.startupLabels = false;
     s.layers.boundary = false;
     s.layers.traffic = false;
+    s.enlargedLayers.startupLabels = false; // the two sets are independent
+    s.enlargedLayers.taxiNetwork = true;
 
     std::stringstream io;
     writeSettings(io, s);
@@ -71,6 +73,19 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
     CHECK(s.viewMode == d.viewMode);
     CHECK(s.autoShowSize == d.autoShowSize);
     CHECK(s.surfaceOpacity == Approx(0.5f));
+}
+
+TEST_CASE("settings: separate layers for the normal and the enlarged map", "[settings]")
+{
+    std::istringstream in("layer_parking_labels = 0\nenlarged_layer_boundary = 0\n");
+    const Settings s = readSettings(in);
+    CHECK_FALSE(s.layers.startupLabels);
+    CHECK(s.layers.boundary);
+    CHECK_FALSE(s.enlargedLayers.boundary);
+    CHECK(s.enlargedLayers.startupLabels); // old files: enlarged map keeps the defaults
+    std::ostringstream out;
+    writeSettings(out, s);
+    CHECK(out.str().find("enlarged_layer_boundary = 0") != std::string::npos);
 }
 
 TEST_CASE("settings: auto show size", "[settings]")

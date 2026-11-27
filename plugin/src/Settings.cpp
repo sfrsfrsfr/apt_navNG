@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace aptnav {
 
@@ -61,16 +62,21 @@ void forEachBool(Settings &s, Fn &&fn)
     fn("keep_aspect_ratio", s.keepAspectRatio);
     fn("auto_show", s.autoShow);
     fn("heading_up", s.headingUp);
-    fn("layer_boundary", s.layers.boundary);
-    fn("layer_pavements", s.layers.pavements);
-    fn("layer_runways", s.layers.runways);
-    fn("layer_lines", s.layers.lines);
-    fn("layer_taxi_network", s.layers.taxiNetwork);
-    fn("layer_runway_labels", s.layers.runwayLabels);
-    fn("layer_taxiway_labels", s.layers.taxiwayLabels);
-    fn("layer_parking", s.layers.startups);
-    fn("layer_parking_labels", s.layers.startupLabels);
-    fn("layer_traffic", s.layers.traffic);
+    // Layers: normal map "layer_*", enlarged map "enlarged_layer_*"
+    for (auto [prefix, layers] : {std::pair<const char *, aptmap::MapLayers *>{"layer_", &s.layers},
+                                  {"enlarged_layer_", &s.enlargedLayers}}) {
+        auto key = [p = std::string(prefix)](const char *name) { return p + name; };
+        fn(key("boundary"), layers->boundary);
+        fn(key("pavements"), layers->pavements);
+        fn(key("runways"), layers->runways);
+        fn(key("lines"), layers->lines);
+        fn(key("taxi_network"), layers->taxiNetwork);
+        fn(key("runway_labels"), layers->runwayLabels);
+        fn(key("taxiway_labels"), layers->taxiwayLabels);
+        fn(key("parking"), layers->startups);
+        fn(key("parking_labels"), layers->startupLabels);
+        fn(key("traffic"), layers->traffic);
+    }
 }
 
 template <typename Fn>

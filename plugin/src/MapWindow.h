@@ -77,6 +77,8 @@ private:
     bool                         fitAirport_ = false;
 
     void updateReadableScale();
+    // Layers of the current size (normal / enlarged)
+    const aptmap::MapLayers &layers() const { return fitAirport_ ? settings_.enlargedLayers : settings_.layers; }
     void updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec2 viewportSize);
     aptmap::HoverDelay           hover_{kHoverDelay};
     std::optional<double>        readableMpp_;

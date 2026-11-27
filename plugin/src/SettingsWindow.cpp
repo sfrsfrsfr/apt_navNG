@@ -131,16 +131,28 @@ void SettingsWindow::buildUi()
     }
 
     if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_None)) {
+        // Separate sets for the normal and the enlarged map
+        int which = editEnlargedLayers_ ? 1 : 0;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Layers of");
+        ImGui::SameLine(labelWidth);
+        ImGui::RadioButton("Normal map", &which, 0);
+        ImGui::SameLine();
+        ImGui::RadioButton("Enlarged map", &which, 1);
+        editEnlargedLayers_ = which == 1;
+        aptmap::MapLayers &l = editEnlargedLayers_ ? s.enlargedLayers : s.layers;
         auto pair = [&](const char *a, bool *va, const char *b, bool *vb) {
             changed |= ImGui::Checkbox(a, va);
             ImGui::SameLine(labelWidth);
             changed |= ImGui::Checkbox(b, vb);
         };
-        pair("Boundary", &s.layers.boundary, "Pavements", &s.layers.pavements);
-        pair("Runways", &s.layers.runways, "Runway names", &s.layers.runwayLabels);
-        pair("Lines", &s.layers.lines, "Taxi network", &s.layers.taxiNetwork);
-        pair("Taxiway names", &s.layers.taxiwayLabels, "Parking", &s.layers.startups);
-        pair("Parking names", &s.layers.startupLabels, "Multiplayer", &s.layers.traffic);
+        ImGui::PushID(which); // distinct widget ids per set
+        pair("Boundary", &l.boundary, "Pavements", &l.pavements);
+        pair("Runways", &l.runways, "Runway names", &l.runwayLabels);
+        pair("Lines", &l.lines, "Taxi network", &l.taxiNetwork);
+        pair("Taxiway names", &l.taxiwayLabels, "Parking", &l.startups);
+        pair("Parking names", &l.startupLabels, "Multiplayer", &l.traffic);
+        ImGui::PopID();
     }
     if (ImGui::Button("Reset to defaults")) {
         const Settings defaults;
