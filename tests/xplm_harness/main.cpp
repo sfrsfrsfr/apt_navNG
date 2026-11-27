@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -564,14 +565,16 @@ int main(int argc, char **argv)
     }
 
     expect(g_windows.size() == 2, "two windows created (map, settings)");
-    expect(g_cmds.size() == 15, "15 commands created (" + std::to_string(g_cmds.size()) + ")");
+    expect(g_cmds.size() == 16, "16 commands created (" + std::to_string(g_cmds.size()) + ")");
     expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
            "Plugins menu entry 'AptNavNG'");
-    expect(g_menuItems.size() == 2 && g_menuItems[0].name == "Show airport map" &&
-               g_menuItems[0].command == "aptnavng/toggle_map" && g_menuItems[1].name == "Settings..." &&
-               g_menuItems[1].command == "aptnavng/settings",
-           "submenu: 'Show airport map' -> toggle_map, 'Settings...' -> settings");
-    expect(!g_menuItems.empty() && !g_menuItems[0].checked && !g_menuItems[1].checked, "both unchecked at start");
+    expect(g_menuItems.size() == 3 && g_menuItems[0].name == "Show airport map" &&
+               g_menuItems[0].command == "aptnavng/toggle_map" && g_menuItems[1].name == "Enlarged map" &&
+               g_menuItems[1].command == "aptnavng/toggle_size" && g_menuItems[2].name == "Settings..." &&
+               g_menuItems[2].command == "aptnavng/settings",
+           "submenu: 'Show airport map' -> toggle_map, 'Enlarged map' -> toggle_size, 'Settings...' -> settings");
+    expect(g_menuItems.size() == 3 && !g_menuItems[0].checked && !g_menuItems[1].checked && !g_menuItems[2].checked,
+           "all unchecked at start");
 
     // Wait for indexing + airport detection
     auto loaded = [] {
@@ -722,9 +725,35 @@ int main(int argc, char **argv)
     press("aptnavng/snap_top_left");
     expect(mapWindow()->l == 20 && mapWindow()->t == kScreenH - 20, "snap_top_left with 20 px margin");
 
+    // Enlarged map: sized for readable taxiway labels (EDDM: capped at 80 % of
+    // the screen), normal aspect ratio, same corner, whole airport; back to normal
+    {
+        const auto *m = mapWindow();
+        const int l0 = m->l, t0 = m->t, w0 = m->r - m->l, h0 = m->t - m->b;
+        press("aptnavng/toggle_size");
+        const int w1 = m->r - m->l, h1 = m->t - m->b;
+        expect(w1 > w0 && h1 > h0 && w1 <= kScreenW * 8 / 10 + 1 && h1 <= kScreenH * 8 / 10 + 1,
+               "toggle_size enlarges the window, at most 80 % of the screen (" + std::to_string(w1) + "x" +
+                   std::to_string(h1) + ")");
+        expect(std::abs(static_cast<double>(w1) / h1 - static_cast<double>(w0) / h0) < 0.01,
+               "enlarged window keeps the aspect ratio");
+        expect(m->l == l0 && m->t == t0, "enlarged window at the same top-left corner");
+        expect(g_menuItems[1].checked, "'Enlarged map' checked while enlarged");
+        drawFrame(win);
+        drawFrame(win);
+        screenshot(win, g_work + "/1b_enlarged.ppm");
+        press("aptnavng/snap_bottom_right");
+        expect(m->r == kScreenW - 20 && m->b == 20, "snap while enlarged: enlarged window at the edge with margin");
+        press("aptnavng/toggle_size");
+        expect(m->r - m->l == w0 && m->t - m->b == h0 && m->r == kScreenW - 20 && m->b == 20,
+               "toggle_size back to normal: original size, same snap position");
+        expect(!g_menuItems[1].checked, "'Enlarged map' unchecked when normal");
+        press("aptnavng/snap_top_left");
+    }
+
     press("aptnavng/settings");
     expect(g_windows[1]->visible, "settings command opens the settings window");
-    expect(!g_menuItems[1].checked, "'Settings...' never has a checkmark");
+    expect(!g_menuItems[2].checked, "'Settings...' never has a checkmark");
     drawFrame(win);
     drawFrame(win);
     screenshot(win, g_work + "/2_settings.ppm");

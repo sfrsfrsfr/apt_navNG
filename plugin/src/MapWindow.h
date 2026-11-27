@@ -24,6 +24,8 @@ struct AircraftState {
 
 class MapWindow : public ImGuiXpWindow {
 public:
+    static constexpr double kFitMargin = 0.03; // whole-airport view: margin per side (fraction)
+
     MapWindow(const WindowParams &params, const Settings &settings);
 
     // Airport to show (nullptr = none loaded yet). Geometry must outlive its use here.
@@ -40,6 +42,17 @@ public:
     using TrafficSource = std::function<void(std::vector<AircraftState> &)>;
     void setTrafficSource(TrafficSource source) { trafficSource_ = std::move(source); }
 
+    // Always show the whole airport north up (enlarged window), whatever the view settings.
+    void setFitAirport(bool fit) { fitAirport_ = fit; }
+
+    // Coarsest scale (m/px) at which the airport's taxiway labels are readable
+    // (aptmap::readableMetresPerPixel with the window's font and all name
+    // layers on, whatever the settings): unset until the first frame after an
+    // airport is set; 0 = the airport has no taxiway names. `listener` is
+    // called (during drawing) when it is measured.
+    std::optional<double> readableMetresPerPixel() const { return readableMpp_; }
+    void setReadableScaleListener(std::function<void()> listener) { readableListener_ = std::move(listener); }
+
 private:
     void buildUi() override;
 
@@ -53,6 +66,13 @@ private:
     std::vector<AircraftState>   traffic_;      // reused every frame (no allocations)
     std::vector<aptmap::AircraftMarker> trafficMarkers_;
     aptmap::Camera               camera_;
+    bool                         fitAirport_ = false;
+
+    void updateReadableScale();
+    std::optional<double>        readableMpp_;
+    int                          airportSerial_ = 0;   // bumped by setAirport
+    int                          measuredSerial_ = -1;
+    std::function<void()>        readableListener_;
 };
 
 } // namespace aptnav

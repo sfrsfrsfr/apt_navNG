@@ -1,5 +1,7 @@
 #include "MapWindow.h"
 
+#include "aptmap/LabelLayout.h"
+
 #include <imgui.h>
 
 #include <algorithm>
@@ -15,6 +17,29 @@ void MapWindow::setAirport(const aptmap::MapGeometry *geometry, std::string titl
 {
     geometry_ = geometry;
     title_ = std::move(title);
+    ++airportSerial_;
+    readableMpp_.reset();
+}
+
+void MapWindow::updateReadableScale()
+{
+    // Needs the window's ImGui frame (font metrics); cheap, but only done once
+    // per airport. Measured with all name layers on, so the enlarged size
+    // depends on the airport only, not on which layers are shown.
+    if (measuredSerial_ == airportSerial_) {
+        return;
+    }
+    measuredSerial_ = airportSerial_;
+    aptmap::MapLayers layers;
+    layers.runways = layers.runwayLabels = layers.taxiwayLabels = true;
+    readableMpp_ = aptmap::readableMetresPerPixel(*geometry_, layers, ImGui::GetFontSize(),
+                                                  [](const std::string &text) {
+                                                      const ImVec2 s = ImGui::CalcTextSize(text.c_str());
+                                                      return aptmap::Vec2{s.x, s.y};
+                                                  });
+    if (readableListener_) {
+        readableListener_();
+    }
 }
 
 void MapWindow::buildUi()
@@ -43,6 +68,8 @@ void MapWindow::buildUi()
         return;
     }
 
+    updateReadableScale();
+
     std::optional<aptmap::AircraftMarker> marker;
     if (aircraft_) {
         marker = aptmap::AircraftMarker{geometry_->projection.toLocal(aircraft_->position), aircraft_->headingDeg,
@@ -50,12 +77,13 @@ void MapWindow::buildUi()
     }
 
     const aptmap::Vec2 vsize{size.x, size.y};
-    camera_.headingUpDeg = settings_.headingUp && aircraft_ ? aircraft_->headingDeg : 0.0;
-    if (settings_.viewMode == ViewMode::FollowAircraft && marker) {
+    camera_.headingUpDeg = settings_.headingUp && aircraft_ && !fitAirport_ ? aircraft_->headingDeg : 0.0;
+    if (settings_.viewMode == ViewMode::FollowAircraft && marker && !fitAirport_) {
         camera_.centre = marker->pos;
         camera_.metresPerPixel = settings_.followMetresPerPixel;
     } else {
-        camera_.fit(geometry_->bounds, vsize, 0.03);
+        // Enlarged: the airport without its boundary (what the window size is computed for)
+        camera_.fit(fitAirport_ ? geometry_->contentBounds : geometry_->bounds, vsize, kFitMargin);
     }
 
     // Other aircraft (read every frame, like the user aircraft)

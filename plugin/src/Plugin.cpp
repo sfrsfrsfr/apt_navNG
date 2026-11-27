@@ -24,6 +24,8 @@ constexpr float kLoopInterval = 1.0f;      // airport detection rate (s)
 // bounces and the short drop when X-Plane places the aircraft on a runway.
 constexpr float kMinAirborneSeconds = 5.0f;
 constexpr float kSaveDelay = 2.0f;         // save settings this long after the last change (s)
+// Enlarged map: scale for airports without taxiway labels.
+constexpr double kNoLabelsMetresPerPixel = 2.0;
 
 fs::path systemPath()
 {
@@ -48,6 +50,17 @@ ScreenBounds screenBounds()
     ScreenBounds s;
     XPLMGetScreenBoundsGlobal(&s.left, &s.top, &s.right, &s.bottom);
     return s;
+}
+
+// Offset of the enlarged window on one axis: the same relative place between
+// the snap margins as the normal window, so a window snapped to an edge or
+// the centre stays there when it grows. Clamped to the screen.
+int enlargedOffset(int offset, int size, int bigSize, int screen, int margin)
+{
+    const int range = screen - size - 2 * margin;
+    const double frac = range > 0 ? static_cast<double>(offset - margin) / range : 0.5;
+    const auto o = static_cast<int>(std::lround(margin + frac * (screen - bigSize - 2 * margin)));
+    return std::clamp(o, 0, std::max(0, screen - bigSize));
 }
 
 } // namespace
@@ -82,6 +95,16 @@ Plugin::Plugin()
         const double elevationM = airport_ ? airport_->elevationFt * 0.3048 : std::nan("");
         traffic_->readOnGround(out, elevationM);
     });
+    map_->setReadableScaleListener([this] {
+        const auto mpp = map_->readableMetresPerPixel();
+        if (mpp && airport_) {
+            log::write(airport_->ident + ": taxiway labels readable at " +
+                       (*mpp > 0.0 ? std::to_string(*mpp).substr(0, 4) + " m/px" : std::string("- (none)")));
+        }
+        if (enlarged_) {
+            applyWindowGeometry(); // size follows the new scale
+        }
+    });
     applyWindowGeometry();
 
     const ScreenBounds sb = screenBounds();
@@ -91,7 +114,7 @@ Plugin::Plugin()
     setParams.title = "AptNavNG Settings";
     setParams.font = font;
     setParams.fontSize = 14.0f;
-    const int sw = 460, sh = 620;
+    const int sw = 460, sh = 650;
     setParams.left = (sb.left + sb.right - sw) / 2;
     setParams.right = setParams.left + sw;
     setParams.top = (sb.top + sb.bottom + sh) / 2;
@@ -120,6 +143,8 @@ Plugin::Plugin()
     };
     toggleMapCmd_ = add("toggle_map", "AptNavNG: show/hide the airport map",
                         onBegin([this] { setMapVisible(!map_->isVisible()); }));
+    const XPLMCommandRef sizeCmd = add("toggle_size", "AptNavNG: toggle normal/enlarged airport map",
+                                       onBegin([this] { setEnlarged(!enlarged_); }));
     const XPLMCommandRef settingsCmd =
         add("settings", "AptNavNG: open/close settings", onBegin([this] { toggleSettings(); }));
     add("move_left", "AptNavNG: move map window left", Command::repeating([this] { moveWindow(-settings_.moveStep, 0); }));
@@ -149,6 +174,7 @@ Plugin::Plugin()
     menu_ = XPLMCreateMenu(APTNAV_PLUGIN_NAME, XPLMFindPluginsMenu(), pluginsMenuItem_, nullptr, nullptr);
     // "Show airport map" carries a checkmark while the map is visible (updateMenu)
     menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show airport map", toggleMapCmd_);
+    menuEnlarge_ = XPLMAppendMenuItemWithCommand(menu_, "Enlarged map", sizeCmd); // checked while enlarged
     XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
     updateMenu();
 
@@ -360,6 +386,16 @@ void Plugin::setMapVisible(bool visible)
     updateMenu();
 }
 
+void Plugin::setEnlarged(bool enlarged)
+{
+    enlarged_ = enlarged;
+    applyWindowGeometry();
+    if (!map_->isVisible()) {
+        setMapVisible(true); // the toggle also opens a hidden map
+    }
+    updateMenu();
+}
+
 void Plugin::toggleSettings()
 {
     settingsWindow_->setVisible(!settingsWindow_->isVisible());
@@ -369,14 +405,39 @@ void Plugin::toggleSettings()
 void Plugin::applyWindowGeometry()
 {
     const ScreenBounds sb = screenBounds();
+    const int sw = sb.right - sb.left, sh = sb.top - sb.bottom;
     Settings &s = settings_;
     const int w = s.windowWidth, h = s.windowHeight;
     // Keep the window on screen (as far as it fits)
-    s.windowLeft = std::clamp(s.windowLeft, 0, std::max(0, (sb.right - sb.left) - w));
-    s.windowTop = std::clamp(s.windowTop, 0, std::max(0, (sb.top - sb.bottom) - h));
-    const int left = sb.left + s.windowLeft;
-    const int top = sb.top - s.windowTop;
-    map_->setGeometry(left, top, left + w, top - h);
+    s.windowLeft = std::clamp(s.windowLeft, 0, std::max(0, sw - w));
+    s.windowTop = std::clamp(s.windowTop, 0, std::max(0, sh - h));
+    int left = s.windowLeft, top = s.windowTop, width = w, height = h;
+    if (enlarged_) {
+        // Derived from the normal window (settings unchanged): same aspect ratio,
+        // large enough to show the whole airport at the scale where its taxiway
+        // labels are readable; at least the normal size, at most the set share
+        // of the screen.
+        double f = 1.0;
+        const auto readable = map_->readableMetresPerPixel();
+        if (airport_ && readable && geometry_.contentBounds.valid()) {
+            // Without the airport boundary, which often reaches far beyond the pavements
+            const aptmap::Bounds &b = geometry_.contentBounds;
+            const double mpp = *readable > 0.0 ? *readable : kNoLabelsMetresPerPixel;
+            const double margin = 1.0 + 2.0 * MapWindow::kFitMargin;
+            const double contentW = (b.max.x - b.min.x) * margin / mpp;
+            const double contentH = (b.max.y - b.min.y) * margin / mpp;
+            f = std::max(contentW / w, contentH / h);
+        }
+        const double share = s.enlargeMaxPercent / 100.0;
+        const double maxF = std::min(sw * share / w, sh * share / h);
+        f = std::clamp(f, 1.0, std::max(1.0, maxF));
+        width = static_cast<int>(std::lround(w * f));
+        height = static_cast<int>(std::lround(h * f));
+        left = enlargedOffset(s.windowLeft, w, width, sw, s.snapMargin);
+        top = enlargedOffset(s.windowTop, h, height, sh, s.snapMargin);
+    }
+    map_->setGeometry(sb.left + left, sb.top - top, sb.left + left + width, sb.top - top - height);
+    map_->setFitAirport(enlarged_);
 }
 
 void Plugin::moveWindow(int dx, int dy)
@@ -434,6 +495,7 @@ void Plugin::updateMenu()
 {
     if (menu_ && menuShowMap_ >= 0) {
         XPLMCheckMenuItem(menu_, menuShowMap_, map_->isVisible() ? xplm_Menu_Checked : xplm_Menu_Unchecked);
+        XPLMCheckMenuItem(menu_, menuEnlarge_, enlarged_ ? xplm_Menu_Checked : xplm_Menu_Unchecked);
     }
 }
 

@@ -50,10 +50,11 @@ private:
     void loadAirport(const aptdat::IndexedAirport &entry);
 
     void setMapVisible(bool visible);
+    void setEnlarged(bool enlarged);
     void toggleSettings();
     void moveWindow(int dx, int dy);
     void snapWindow(SnapPosition where);
-    void applyWindowGeometry();   // settings -> X-Plane window (clamped to the screen)
+    void applyWindowGeometry();   // settings (+ enlarged state) -> X-Plane window, clamped to the screen
     void settingsChanged();
     void saveSettingsNow();
     void updateMenu();
@@ -90,6 +91,8 @@ private:
     XPLMMenuID                            menu_ = nullptr;
     int                                   pluginsMenuItem_ = -1;
     int                                   menuShowMap_ = -1;
+    int                                   menuEnlarge_ = -1;
+    bool                                  enlarged_ = false; // not saved: starts normal
 
     XPLMFlightLoopID loop_ = nullptr;
     XPLMDataRef      latRef_ = nullptr, lonRef_ = nullptr, headingRef_ = nullptr, onGroundRef_ = nullptr;

@@ -29,6 +29,7 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.windowTop = 1200;
     s.moveStep = 50;
     s.snapMargin = 0;
+    s.enlargeMaxPercent = 65;
     s.keepAspectRatio = false;
     s.autoShow = false;
     s.backgroundOpacity = 0.25f;
@@ -73,7 +74,8 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
 TEST_CASE("settings: values are clamped", "[settings]")
 {
     std::istringstream in("window_width = 5\nwindow_height = 99999\nbackground_opacity = 3\n"
-                          "surface_opacity = -1\nmove_step = 0\nfollow_metres_per_pixel = 1000\n");
+                          "surface_opacity = -1\nmove_step = 0\nfollow_metres_per_pixel = 1000\n"
+                          "enlarge_max_screen = 5\n");
     const Settings s = readSettings(in);
     CHECK(s.windowWidth == 200);
     CHECK(s.windowHeight == 4000);
@@ -81,6 +83,7 @@ TEST_CASE("settings: values are clamped", "[settings]")
     CHECK(s.surfaceOpacity == Approx(0.0f));
     CHECK(s.moveStep == 1);
     CHECK(s.followMetresPerPixel == Approx(20.0f));
+    CHECK(s.enlargeMaxPercent == 30);
 }
 
 TEST_CASE("settings: file save and load", "[settings]")

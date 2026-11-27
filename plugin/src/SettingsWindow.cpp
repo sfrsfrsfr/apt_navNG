@@ -100,6 +100,10 @@ void SettingsWindow::buildUi()
         lockedRatio_ = 0.0; // re-captured from the current size
         changed = true;
     }
+    label("Enlarged size max");
+    changed |= ImGui::SliderInt("##enlarge", &s.enlargeMaxPercent, 30, 100, "%d %% of screen", ImGuiSliderFlags_AlwaysClamp);
+    ImGui::SetItemTooltip("Enlarged map (menu / command toggle_size): the whole airport, as large as needed for\n"
+                          "readable taxiway names, but at most this share of the screen (never below the normal size)");
 
     ImGui::SeparatorText("Transparency");
     // Shown as transparency (0 % = solid); stored as opacity
