@@ -36,6 +36,17 @@ std::string lower(std::string_view s)
     return out;
 }
 
+std::string_view trim(std::string_view s)
+{
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
 bool startsWith(std::string_view text, std::string_view prefix)
 {
     return lower(text.substr(0, prefix.size())) == prefix;
@@ -188,6 +199,23 @@ void ViewerApp::loadAirport(const aptdat::IndexedAirport &entry)
     drawMs_ = 0.0; // new airport: start the average afresh
 }
 
+const aptdat::IndexedAirport *ViewerApp::exactMatch(std::string_view query) const
+{
+    const std::string q = lower(trim(query));
+    if (q.empty()) {
+        return nullptr;
+    }
+    if (const auto *a = index_.find(q)) {
+        return a; // ident (case-insensitive)
+    }
+    for (const auto &a : index_.airports()) {
+        if (!a.icaoCode.empty() && lower(a.icaoCode) == q) {
+            return &a; // 1302 icao_code, e.g. an airport filed under a local ident
+        }
+    }
+    return nullptr;
+}
+
 void ViewerApp::updateSearch()
 {
     const std::string q = lower(query_);
@@ -285,8 +313,14 @@ void ViewerApp::drawSidePanel(float width)
 
     ImGui::TextDisabled("%zu airports, indexed in %lld ms", index_.size(), indexMs_);
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::InputTextWithHint("##search", "Search ICAO or name", query_, sizeof query_)) {
-        searchDirty_ = true;
+    // The list follows every edit (updateSearch compares the text); Enter
+    // opens an airport whose ident or ICAO code matches exactly
+    if (ImGui::InputTextWithHint("##search", "Search ICAO or name", query_, sizeof query_,
+                                 ImGuiInputTextFlags_EnterReturnsTrue)) {
+        if (const auto *exact = exactMatch(query_)) {
+            loadAirport(*exact);
+        }
+        ImGui::SetKeyboardFocusHere(-1); // keep typing
     }
     updateSearch();
     if (!results_.empty()) {

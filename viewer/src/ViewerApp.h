@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -52,6 +53,8 @@ private:
     void drawFolderChooser();
     void loadAirport(const aptdat::IndexedAirport &entry);
     void updateSearch();
+    // Airport whose ident or ICAO code equals `query` (case-insensitive, spaces trimmed).
+    const aptdat::IndexedAirport *exactMatch(std::string_view query) const;
     void drawSidePanel(float width);
     void drawAirportInfo();
     void drawMap(ImVec2 origin, ImVec2 size);

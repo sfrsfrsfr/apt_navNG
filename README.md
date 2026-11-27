@@ -150,7 +150,8 @@ X-Plane's installer recorded (`x-plane_install_12.txt` / `_11.txt`) that still e
 in the background (the shown airport is reopened from it) and remembered for the next start
 (`~/.config/aptnav-viewer.ini`; `%APPDATA%` on Windows, `~/Library/Preferences` on macOS).
 
-Search by ICAO or name in the side panel. Mouse: drag to pan, wheel to zoom, right-drag to rotate;
+Search by ICAO or name in the side panel; Enter opens the airport whose ident or ICAO code
+matches exactly. Mouse: drag to pan, wheel to zoom, right-drag to rotate;
 resting on a parking position for 1 s shows its label (as in the plugin). The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;
 just "Global Scenery" for the default airports).
