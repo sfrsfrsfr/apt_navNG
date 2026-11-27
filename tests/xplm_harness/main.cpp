@@ -766,7 +766,7 @@ int main(int argc, char **argv)
         expect(h0 > 150 && h0 < 400, "settings height fits the collapsed content (" + std::to_string(h0) + " px)");
         // Headers "Map window", "Transparency", "Layers" (14 px font: rows 24 px apart);
         // bottom one first so the others do not move
-        for (int y : {210, 186, 162}) {
+        for (int y : {234, 210, 186}) {
             clickWindow(win, sw, 60, y);
         }
         drawFrame(win);
@@ -777,14 +777,17 @@ int main(int argc, char **argv)
                "settings keeps its width and its top edge (unless moved up to stay on screen) while growing");
         expect(h1 <= kScreenH - 80 && sw.b >= 40, "settings stays on screen");
         screenshot(win, g_work + "/2b_settings_open.ppm");
-        clickWindow(win, sw, 60, 162); // closing "Map window" shrinks it again
+        clickWindow(win, sw, 60, 186); // closing "Map window" shrinks it again
         drawFrame(win);
         expect(sw.t - sw.b < h1 && sw.t == top1, "settings shrinks from the bottom when a section closes");
     }
     press("aptnavng/settings");
     expect(!g_windows[1]->visible, "settings command closes the settings window");
 
-    // Fly away: airborne and out of range -> auto-close
+    // Fly away with the enlarged map: airborne and out of range -> auto-close
+    const int normalW = mapWindow()->r - mapWindow()->l, normalH = mapWindow()->t - mapWindow()->b;
+    press("aptnavng/toggle_size");
+    expect(g_menuItems[1].checked && mapWindow()->r - mapWindow()->l > normalW, "enlarged before departure");
     const double homeLat = ref("sim/flightmodel/position/latitude").value;
     const double homeLon = ref("sim/flightmodel/position/longitude").value;
     ref("sim/flightmodel/failures/onground_any").value = 0;
@@ -814,6 +817,9 @@ int main(int argc, char **argv)
     }
     expect(mapWindow()->visible, "map shows automatically after landing");
     expect(g_menuItems[0].checked, "'Show airport map' checked after auto show");
+    expect(mapWindow()->r - mapWindow()->l == normalW && mapWindow()->t - mapWindow()->b == normalH &&
+               !g_menuItems[1].checked,
+           "auto show (default size: normal) opens the normal map, although it was enlarged when it closed");
 
     disable();
     stop();

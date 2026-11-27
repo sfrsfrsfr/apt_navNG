@@ -343,6 +343,7 @@ void Plugin::updateAirport(const AircraftState &aircraft)
         autoShowPending_ = false;
         if (settings_.autoShow && !map_->isVisible()) {
             log::write("landed at " + airportIdent_ + ": showing the map");
+            enlarged_ = autoShowEnlarged(settings_.autoShowSize, enlarged_);
             setMapVisible(true);
         }
     }

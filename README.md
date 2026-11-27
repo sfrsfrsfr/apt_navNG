@@ -62,7 +62,9 @@ the settings window.
   the nearest one within 1 NM. When the aircraft leaves that range airborne, the
   map closes; it only reopens when you open it, or when the aircraft lands at an
   airport (setting *Show automatically after landing*, on by default; a
-  touchdown counts after at least 5 s in the air).
+  touchdown counts after at least 5 s in the air). Setting *Auto show map*
+  picks the size: *Normal* (default), *Enlarged* or *Last used* (as the map was
+  when it closed; normal after an X-Plane start, the enlarged state is not saved).
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
   shown), *Enlarged map* (checked while enlarged), *Settings...*
 - **Settings window**: sections *Map window*, *Transparency* and *Layers*
@@ -85,7 +87,7 @@ the settings window.
 - **Map window**: rounded corners (12 px; the map is clipped to them with a
   stencil mask).
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): auto show
-  after landing, window size, enlarged size max, snap margin, background transparency, surface & label transparency
+  after landing (and its map size), window size, enlarged size max, snap margin, background transparency, surface & label transparency
   (0 % = solid; stored as `*_opacity` in the file), whole
   airport or follow aircraft (with zoom), heading up, map layers.
 

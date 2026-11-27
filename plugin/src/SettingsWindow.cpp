@@ -35,6 +35,17 @@ void SettingsWindow::buildUi()
         actions_.setMapVisible(visible);
     }
     changed |= ImGui::Checkbox("Show automatically after landing", &s.autoShow);
+    ImGui::BeginDisabled(!s.autoShow);
+    label("Auto show map");
+    static const char *const sizeNames[] = {"Normal", "Enlarged", "Last used"};
+    int size = static_cast<int>(s.autoShowSize);
+    if (ImGui::Combo("##autosize", &size, sizeNames, IM_ARRAYSIZE(sizeNames))) {
+        s.autoShowSize = static_cast<AutoShowSize>(size);
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Size of the map shown after landing. Last used: as it was when it closed\n"
+                          "(normal after an X-Plane start)");
+    ImGui::EndDisabled();
 
     ImGui::SeparatorText("View");
     int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;

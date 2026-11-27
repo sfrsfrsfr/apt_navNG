@@ -11,6 +11,8 @@
 namespace aptnav {
 
 enum class ViewMode { FitAirport, FollowAircraft };
+// Size of the map when it is shown automatically after landing.
+enum class AutoShowSize { Normal, Enlarged, LastUsed };
 // Row by row like the screen; the order is used as a 3x3 grid index (keep it).
 enum class SnapPosition {
     TopLeft, TopMiddle, TopRight,
@@ -28,6 +30,7 @@ struct Settings {
     int enlargeMaxPercent = 80; // enlarged map window (toggle_size): at most this share of the screen
     bool keepAspectRatio = true; // width/height edits keep the current ratio
     bool autoShow = true;        // show the map when the aircraft lands at an airport
+    AutoShowSize autoShowSize = AutoShowSize::Normal;
 
     // Appearance (0..1, 1 = solid). The settings window shows these as
     // transparency (100 % - opacity).
@@ -46,6 +49,13 @@ struct Settings {
 
     bool operator==(const Settings &) const = default;
 };
+
+// Whether auto show opens the enlarged map; `lastEnlarged` = the size the map
+// had when it was last shown (not saved: normal after an X-Plane start).
+inline bool autoShowEnlarged(AutoShowSize size, bool lastEnlarged)
+{
+    return size == AutoShowSize::Enlarged || (size == AutoShowSize::LastUsed && lastEnlarged);
+}
 
 // Map window size limits (boxels). With a locked aspect ratio (width / height)
 // the limits are narrowed so that both sides stay in range at that ratio.

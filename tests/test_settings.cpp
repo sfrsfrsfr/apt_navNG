@@ -31,6 +31,7 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.enlargeMaxPercent = 65;
     s.keepAspectRatio = false;
     s.autoShow = false;
+    s.autoShowSize = AutoShowSize::LastUsed;
     s.backgroundOpacity = 0.25f;
     s.surfaceOpacity = 0.75f;
     s.viewMode = ViewMode::FollowAircraft;
@@ -58,6 +59,7 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
                           "heading_up = maybe\n"
                           "layer_lines = off\n"
                           "view_mode = sideways\n"
+                          "auto_show_size = huge\n"
                           "surface_opacity = 0.5\n");
     const Settings s = readSettings(in);
     const Settings d;
@@ -67,7 +69,20 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
     CHECK(s.headingUp == d.headingUp);
     CHECK_FALSE(s.layers.lines);
     CHECK(s.viewMode == d.viewMode);
+    CHECK(s.autoShowSize == d.autoShowSize);
     CHECK(s.surfaceOpacity == Approx(0.5f));
+}
+
+TEST_CASE("settings: auto show size", "[settings]")
+{
+    CHECK(Settings{}.autoShowSize == AutoShowSize::Normal);
+    std::istringstream in("auto_show_size = enlarged\n");
+    CHECK(readSettings(in).autoShowSize == AutoShowSize::Enlarged);
+
+    CHECK_FALSE(autoShowEnlarged(AutoShowSize::Normal, true));
+    CHECK(autoShowEnlarged(AutoShowSize::Enlarged, false));
+    CHECK(autoShowEnlarged(AutoShowSize::LastUsed, true));
+    CHECK_FALSE(autoShowEnlarged(AutoShowSize::LastUsed, false));
 }
 
 TEST_CASE("settings: values are clamped", "[settings]")

@@ -166,6 +166,16 @@ Settings readSettings(std::istream &in)
             }
             continue;
         }
+        if (key == "auto_show_size") {
+            if (value == "normal") {
+                s.autoShowSize = AutoShowSize::Normal;
+            } else if (value == "enlarged") {
+                s.autoShowSize = AutoShowSize::Enlarged;
+            } else if (value == "last_used") {
+                s.autoShowSize = AutoShowSize::LastUsed;
+            }
+            continue;
+        }
         forEachBool(s, [&](std::string_view k, bool &v) {
             if (k == key) {
                 parseBool(value, v);
@@ -193,6 +203,8 @@ void writeSettings(std::ostream &out, const Settings &settings)
     o.imbue(std::locale::classic());
     o << "# AptNavNG settings (written by the plugin; edit while X-Plane is not running)\n";
     o << "view_mode = " << (s.viewMode == ViewMode::FollowAircraft ? "follow" : "fit") << "\n";
+    static const char *const sizeNames[] = {"normal", "enlarged", "last_used"};
+    o << "auto_show_size = " << sizeNames[static_cast<int>(s.autoShowSize)] << "\n";
     forEachInt(s, [&](std::string_view k, int &v) { o << k << " = " << v << "\n"; });
     forEachFloat(s, [&](std::string_view k, float &v) { o << k << " = " << v << "\n"; });
     forEachBool(s, [&](std::string_view k, bool &v) { o << k << " = " << (v ? 1 : 0) << "\n"; });
