@@ -34,6 +34,7 @@ void SettingsWindow::buildUi()
     if (ImGui::Checkbox("Show airport map", &visible) && actions_.setMapVisible) {
         actions_.setMapVisible(visible);
     }
+    ImGui::SameLine(labelWidth); // one line; the second box lines up with the value column
     changed |= ImGui::Checkbox("Show automatically after landing", &s.autoShow);
     ImGui::BeginDisabled(!s.autoShow);
     label("Auto show map");

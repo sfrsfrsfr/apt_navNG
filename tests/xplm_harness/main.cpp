@@ -766,7 +766,7 @@ int main(int argc, char **argv)
         expect(h0 > 150 && h0 < 400, "settings height fits the collapsed content (" + std::to_string(h0) + " px)");
         // Headers "Map window", "Transparency", "Layers" (14 px font: rows 24 px apart);
         // bottom one first so the others do not move
-        for (int y : {234, 210, 186}) {
+        for (int y : {210, 186, 162}) {
             clickWindow(win, sw, 60, y);
         }
         drawFrame(win);
@@ -777,7 +777,7 @@ int main(int argc, char **argv)
                "settings keeps its width and its top edge (unless moved up to stay on screen) while growing");
         expect(h1 <= kScreenH - 80 && sw.b >= 40, "settings stays on screen");
         screenshot(win, g_work + "/2b_settings_open.ppm");
-        clickWindow(win, sw, 60, 186); // closing "Map window" shrinks it again
+        clickWindow(win, sw, 60, 162); // closing "Map window" shrinks it again
         drawFrame(win);
         expect(sw.t - sw.b < h1 && sw.t == top1, "settings shrinks from the bottom when a section closes");
     }

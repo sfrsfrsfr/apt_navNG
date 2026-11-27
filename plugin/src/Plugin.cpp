@@ -127,7 +127,7 @@ Plugin::Plugin()
             [this](bool v) { setMapVisible(v); },
             [this](SnapPosition p) { snapWindow(p); },
         });
-    settingsWindow_->setResizingLimits(380, 0, 1200, 0); // width only: the height fits the content
+    settingsWindow_->setResizingLimits(400, 0, 1200, 0); // width only: the height fits the content
 
     // Commands (bind keys to them in X-Plane's keyboard settings)
     auto add = [this](const char *name, const char *desc, Command::Handler h) -> XPLMCommandRef {
