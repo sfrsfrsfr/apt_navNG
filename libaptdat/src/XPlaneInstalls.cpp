@@ -1,6 +1,7 @@
 #include "aptdat/XPlaneInstalls.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <fstream>
 #include <string>
@@ -15,6 +16,33 @@ bool isXPlaneFolder(const fs::path &dir)
     std::error_code ec;
     return fs::is_directory(dir / "Resources", ec) &&
            (fs::is_directory(dir / "Custom Scenery", ec) || fs::is_directory(dir / "Global Scenery", ec));
+}
+
+std::vector<Subfolder> listSubfolders(const fs::path &dir)
+{
+    auto lower = [](std::string s) {
+        for (char &ch : s) {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        return s;
+    };
+    std::vector<Subfolder> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end;
+         it.increment(ec)) {
+        std::error_code tec;
+        if (!it->is_directory(tec)) {
+            continue;
+        }
+        const std::u8string u = it->path().filename().u8string();
+        std::string name(u.begin(), u.end());
+        if (name.empty() || name.front() == '.') {
+            continue;
+        }
+        out.push_back({std::move(name), isXPlaneFolder(it->path())});
+    }
+    std::sort(out.begin(), out.end(), [&](const Subfolder &a, const Subfolder &b) { return lower(a.name) < lower(b.name); });
+    return out;
 }
 
 std::vector<fs::path> findXPlaneInstalls(const std::vector<fs::path> &installLists, const std::vector<fs::path> &searchDirs)

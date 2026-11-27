@@ -133,7 +133,9 @@ void ViewerApp::drawFolderChooser()
 {
     // Full paths: installations are often named alike ("X-Plane 12", "X-Plane 12.beta")
     const std::string current = options_.xplaneRoot.generic_string();
-    ImGui::SetNextItemWidth(-1);
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float browseWidth = ImGui::CalcTextSize("Browse...").x + style.FramePadding.x * 2;
+    ImGui::SetNextItemWidth(-browseWidth - style.ItemSpacing.x);
     if (ImGui::BeginCombo("##xplane", current.c_str())) {
         for (const auto &dir : installs_) {
             const std::string label = dir.generic_string();
@@ -149,20 +151,16 @@ void ViewerApp::drawFolderChooser()
         ImGui::EndCombo();
     }
     ImGui::SetItemTooltip("X-Plane folder (remembered for the next start)");
-    const float useWidth = ImGui::CalcTextSize("Use").x + ImGui::GetStyle().FramePadding.x * 2;
-    ImGui::SetNextItemWidth(-useWidth - ImGui::GetStyle().ItemSpacing.x);
-    const bool entered = ImGui::InputTextWithHint("##otherroot", "Other X-Plane folder", otherRoot_, sizeof otherRoot_,
-                                                  ImGuiInputTextFlags_EnterReturnsTrue);
     ImGui::SameLine();
-    if ((ImGui::Button("Use") || entered) && otherRoot_[0]) {
-        const std::filesystem::path dir(std::u8string(otherRoot_, otherRoot_ + std::strlen(otherRoot_)));
-        if (aptdat::isXPlaneFolder(dir)) {
-            viewer::rememberXPlaneRoot(dir);
-            otherRoot_[0] = '\0';
-            startIndex(dir, airport_ ? airport_->ident : pendingAirport_);
-        } else {
-            error_ = dir.generic_string() + ": not an X-Plane folder";
-        }
+    if (ImGui::Button("Browse...")) {
+        // Start next to the current folder, where other installations usually are
+        folderBrowser_.open(options_.xplaneRoot.parent_path());
+    }
+    ImGui::SetItemTooltip("Choose another X-Plane folder");
+    std::filesystem::path chosen;
+    if (folderBrowser_.draw(chosen)) {
+        viewer::rememberXPlaneRoot(chosen);
+        startIndex(chosen, airport_ ? airport_->ident : pendingAirport_);
     }
     ImGui::Separator();
 }

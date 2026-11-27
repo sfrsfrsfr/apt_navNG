@@ -4,6 +4,7 @@ include(ThirdParty)
 aptnav_add_imgui_glfw_gl3()
 
 add_executable(aptnav-viewer
+    src/FolderBrowser.cpp
     src/main.cpp
     src/ViewerApp.cpp
     src/ViewerPrefs.cpp

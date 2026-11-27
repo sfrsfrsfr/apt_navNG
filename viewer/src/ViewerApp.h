@@ -3,6 +3,8 @@
 // Desktop viewer UI: airport search, info panel, layer switches and the map.
 // Pure Dear ImGui; window and GL setup live in main.cpp.
 
+#include "FolderBrowser.h"
+
 #include "aptdat/AirportIndex.h"
 #include "aptdat/Airport.h"
 #include "aptmap/Camera.h"
@@ -85,7 +87,7 @@ private:
     bool                           initialAirportDone_ = false;
     std::string                    pendingAirport_;      // reopened once indexing is done
     std::vector<std::filesystem::path> installs_;        // X-Plane folders found at start
-    char                           otherRoot_[512] = {};
+    FolderBrowser                  folderBrowser_;       // "Browse..." for other X-Plane folders
     std::string                    error_;
     std::string                    hoverText_;
     std::string                    sourceFile_;          // apt.dat the airport came from (shown on the map)

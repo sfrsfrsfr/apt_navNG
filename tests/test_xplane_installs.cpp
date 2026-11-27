@@ -44,3 +44,22 @@ TEST_CASE("viewer prefs: remembered X-Plane folder", "[installs]")
     REQUIRE(viewer::rememberXPlaneRoot(dir.path / "X-Plane 12", file)); // replaced, not appended
     CHECK(*viewer::rememberedXPlaneRoot(file) == dir.path / "X-Plane 12");
 }
+
+TEST_CASE("installs: sub-folder listing for the folder browser", "[installs]")
+{
+    aptnav::test::TempRoot dir; // has "Custom Scenery" already
+    fs::create_directories(dir.path / "X-Plane 12" / "Resources");
+    fs::create_directories(dir.path / "X-Plane 12" / "Global Scenery");
+    fs::create_directories(dir.path / "aircraft");
+    fs::create_directories(dir.path / ".cache");     // hidden: left out
+    dir.write("notes.txt", "not a folder");
+
+    const auto list = aptdat::listSubfolders(dir.path);
+    REQUIRE(list.size() == 3);
+    CHECK(list[0].name == "aircraft"); // case-insensitive order
+    CHECK(list[1].name == "Custom Scenery");
+    CHECK(list[2].name == "X-Plane 12");
+    CHECK_FALSE(list[0].isXPlane);
+    CHECK(list[2].isXPlane);
+    CHECK(aptdat::listSubfolders(dir.path / "missing").empty());
+}

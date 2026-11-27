@@ -146,7 +146,8 @@ build/debug/viewer/aptnav-viewer --root "$HOME/X-Plane 12" EDDM
 
 The X-Plane folder can be changed at the top of the side panel: a list of the installations
 X-Plane's installer recorded (`x-plane_install_12.txt` / `_11.txt`) that still exist, plus
-`X-Plane*` folders in the home folder, or any other folder typed in. The choice is re-indexed
+`X-Plane*` folders in the home folder; "Browse..." opens a folder browser for any other
+X-Plane folder (X-Plane folders are marked; Select takes the folder you are in). The choice is re-indexed
 in the background (the shown airport is reopened from it) and remembered for the next start
 (`~/.config/aptnav-viewer.ini`; `%APPDATA%` on Windows, `~/Library/Preferences` on macOS).
 
