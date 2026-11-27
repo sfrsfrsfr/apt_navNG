@@ -43,7 +43,7 @@ public:
     using AircraftSource = std::function<std::optional<AircraftState>()>;
     void setAircraftSource(AircraftSource source) { aircraftSource_ = std::move(source); }
 
-    // Other aircraft to show (already filtered, e.g. on the ground only);
+    // Other aircraft to show (those not onGround in the "in the air" colours);
     // also called every frame. Resting the mouse on one for kHoverDelay
     // seconds shows its callsign and type (on a parking position: its name,
     // size class and operation type).

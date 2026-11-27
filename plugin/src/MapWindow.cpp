@@ -140,7 +140,7 @@ void MapWindow::buildUi()
     if (layers().traffic && trafficSource_) {
         trafficSource_(traffic_);
         for (const auto &t : traffic_) {
-            trafficMarkers_.push_back({geometry_->projection.toLocal(t.position), t.headingDeg, 30.0f});
+            trafficMarkers_.push_back({geometry_->projection.toLocal(t.position), t.headingDeg, 30.0f, !t.onGround});
         }
     }
 

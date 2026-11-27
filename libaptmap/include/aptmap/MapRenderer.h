@@ -28,6 +28,7 @@ struct MapStyle {
     ImU32 parkingLabelBackground;                    // parking hover label (text in the type colour)
     ImU32 aircraft, aircraftShade, aircraftOutline;  // user aircraft: lit half, shaded half, edge
     ImU32 traffic, trafficShade, trafficOutline;     // other aircraft, same symbol
+    ImU32 trafficAir, trafficAirShade;               // other aircraft in the air (lighter)
     ImU32 labelBackground, labelText, runwayLabelText;  // parking names use parkingColour()
     ImU32 compassNorth, compassNorthShade, compassSouth;  // north indicator needle
     float cornerRadius = 0.0f;  // background rounding in px (clipping the map to it is up to the caller)

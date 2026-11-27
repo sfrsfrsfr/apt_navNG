@@ -656,8 +656,8 @@ int main(int argc, char **argv)
         drawFrame(win);
     }
 
-    // Other aircraft (TCAS targets): only those on the ground are drawn,
-    // inactive slots (mode-S id 0) are ignored, gaps between slots are fine.
+    // Other aircraft (TCAS targets): on the ground and in the air in their own
+    // colours, inactive slots (mode-S id 0) are ignored, gaps between slots are fine.
     {
         const double ownLat = ref("sim/flightmodel/position/latitude").value;
         const double ownLon = ref("sim/flightmodel/position/longitude").value;
@@ -737,18 +737,34 @@ int main(int argc, char **argv)
             expect(differingPixels(ground, readPixels(win, w, h)) == 0, "traffic label gone when the mouse leaves");
         }
 
+        // In the air: drawn in the lighter "in the air" colours instead of the
+        // ground ones (lit halves: ground 90,165,255 / air 160,220,255; a 14 px
+        // symbol at this scale has about 10 pixels of its lit colour)
+        auto countColour = [&](const std::vector<unsigned char> &px, int r, int g, int b) {
+            std::size_t n = 0;
+            for (std::size_t i = 0; i + 2 < px.size(); i += 3) {
+                n += (px[i] == r && px[i + 1] == g && px[i + 2] == b) ? 1 : 0;
+            }
+            return n;
+        };
+        expect(countColour(ground, 90, 165, 255) > 3 && countColour(ground, 160, 220, 255) == 0,
+               "aircraft on the ground in the ground colours");
         wow[1] = 0; // airborne
         drawFrame(win);
-        expect(differingPixels(none, readPixels(win, w, h)) == 0, "airborne multiplayer aircraft is not drawn");
+        auto air = readPixels(win, w, h);
+        expect(countColour(air, 160, 220, 255) > 3 && countColour(air, 90, 165, 255) == 0,
+               "airborne multiplayer aircraft drawn in the air colours");
+        screenshot(win, g_work + "/3a_traffic_air.ppm");
 
         // Some traffic sources keep weight_on_wheels set after take-off:
-        // far above the airport the aircraft must disappear anyway.
+        // far above the airport the aircraft counts as in the air anyway.
         wow[1] = 1;
         auto &ele1 = ::ref("sim/cockpit2/tcas/targets/position/double/plane1_ele").value;
         ele1 = 3000.0; // metres MSL, far above any airport
         drawFrame(win);
-        expect(differingPixels(none, readPixels(win, w, h)) == 0,
-               "climbing aircraft with a stuck on-ground flag is not drawn");
+        air = readPixels(win, w, h);
+        expect(countColour(air, 160, 220, 255) > 3 && countColour(air, 90, 165, 255) == 0,
+               "climbing aircraft with a stuck on-ground flag drawn in the air colours");
         ele1 = 0.0;
 
         wow[1] = 1;

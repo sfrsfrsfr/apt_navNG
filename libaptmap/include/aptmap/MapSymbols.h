@@ -16,6 +16,7 @@ struct AircraftMarker {
     Vec2  pos;
     float headingDeg = 0.0f;
     float lengthM = 30.0f;
+    bool  airborne = false; // other aircraft: drawn in the "in the air" colours
 };
 
 // Length in screen pixels of an aircraft symbol as drawn at `metresPerPixel`.

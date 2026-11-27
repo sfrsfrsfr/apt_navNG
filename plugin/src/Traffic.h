@@ -25,12 +25,12 @@ public:
     // never clear it after take-off).
     static constexpr double kMaxGroundHeightM = 50.0;
 
-    // Fills `out` with the active targets that are on the ground (with mode-S
-    // id, callsign and type where the traffic source sets them): weight on
-    // wheels set and at most kMaxGroundHeightM above `groundElevationM` (the
-    // airport elevation; NaN = no height check). Main thread only; cheap
-    // enough for every frame.
-    void readOnGround(std::vector<AircraftState> &out, double groundElevationM);
+    // Fills `out` with all active targets (with mode-S id, callsign and type
+    // where the traffic source sets them). onGround: weight on wheels set and
+    // at most kMaxGroundHeightM above `groundElevationM` (the airport
+    // elevation; NaN = no height check); otherwise it is in the air. Main
+    // thread only; cheap enough for every frame.
+    void read(std::vector<AircraftState> &out, double groundElevationM);
 
 private:
     XPLMDataRef numRef_ = nullptr;      // tcas_num_acf (includes the user aircraft)

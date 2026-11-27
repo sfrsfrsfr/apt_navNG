@@ -50,12 +50,12 @@ A borderless map window that shows the airport the user aircraft is at. It
 ignores the mouse (pure overlay); everything is controlled through commands and
 the settings window.
 
-- **Aircraft**: the user aircraft (red) and other aircraft on the ground
-  (multiplayer / AI, blue) from the TCAS target datarefs
-  `sim/cockpit2/tcas/targets/...`; positions are read every frame. Airborne
-  traffic is not shown: weight on wheels must be set and the aircraft at most
-  50 m above the airport elevation (some traffic sources never clear the
-  on-ground flag). Layer "Multiplayer" switches them off. Resting the mouse on
+- **Aircraft**: the user aircraft (red) and other aircraft (multiplayer / AI)
+  from the TCAS target datarefs `sim/cockpit2/tcas/targets/...`; positions are
+  read every frame. On the ground (weight on wheels set and at most 50 m above
+  the airport elevation; some traffic sources never clear the on-ground flag)
+  they are blue, in the air (any height) a lighter cyan-blue, drawn above those
+  on the ground. Layer "Multiplayer" switches them off. Resting the mouse on
   another aircraft for 1 s shows its callsign and type (TCAS `flight_id` /
   `icao_type`; the mode-S id if the traffic source sets neither). The map still
   lets clicks through: the mouse position is polled, and once X-Plane reports

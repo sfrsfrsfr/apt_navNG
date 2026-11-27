@@ -91,9 +91,9 @@ Plugin::Plugin()
     map_ = std::make_unique<MapWindow>(mapParams, settings_);
     map_->setAircraftSource([this] { return readAircraft(); });
     map_->setTrafficSource([this](std::vector<AircraftState> &out) {
-        // Height check against the shown airport's elevation (apt.dat, feet)
+        // On ground / in the air against the shown airport's elevation (apt.dat, feet)
         const double elevationM = airport_ ? airport_->elevationFt * 0.3048 : std::nan("");
-        traffic_->readOnGround(out, elevationM);
+        traffic_->read(out, elevationM);
     });
     map_->setReadableScaleListener([this] {
         const auto mpp = map_->readableMetresPerPixel();

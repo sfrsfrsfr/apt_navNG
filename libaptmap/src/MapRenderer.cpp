@@ -47,6 +47,8 @@ MapStyle MapStyle::dark()
     s.traffic = IM_COL32(90, 165, 255, 255);         // other aircraft: blue, lit half
     s.trafficShade = IM_COL32(28, 92, 200, 255);     // shaded half
     s.trafficOutline = IM_COL32(8, 24, 64, 255);
+    s.trafficAir = IM_COL32(160, 220, 255, 255);     // in the air: lighter, slightly cyan
+    s.trafficAirShade = IM_COL32(80, 160, 225, 255);
     s.labelBackground = IM_COL32(10, 14, 18, 210);
     s.labelText = IM_COL32(255, 220, 60, 255);
     s.runwayLabelText = IM_COL32(255, 255, 255, 255);
@@ -446,9 +448,13 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     // Aircraft last, so labels never hide them; other aircraft before the
     // user aircraft, which is always on top.
     if (layers.traffic) {
-        for (const auto &t : traffic) {
-            if (view.contains(t.pos)) {
-                drawAircraft(t, st.traffic, st.trafficShade, st.trafficOutline);
+        // On the ground first, then those in the air (above them)
+        for (const bool air : {false, true}) {
+            for (const auto &t : traffic) {
+                if (t.airborne == air && view.contains(t.pos)) {
+                    drawAircraft(t, air ? st.trafficAir : st.traffic, air ? st.trafficAirShade : st.trafficShade,
+                                 st.trafficOutline);
+                }
             }
         }
     }

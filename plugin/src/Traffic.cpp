@@ -39,7 +39,7 @@ Traffic::Traffic()
     }
 }
 
-void Traffic::readOnGround(std::vector<AircraftState> &out, double groundElevationM)
+void Traffic::read(std::vector<AircraftState> &out, double groundElevationM)
 {
     out.clear();
     if (!numRef_ || !modeSRef_ || !wowRef_ || !psiRef_ || XPLMGetDatai(numRef_) <= 1) {
@@ -58,17 +58,16 @@ void Traffic::readOnGround(std::vector<AircraftState> &out, double groundElevati
     }
 
     for (std::size_t i = 1; i < kSlots; ++i) {
-        if (modeS_[i] == 0 || wow_[i] == 0 || !latRef_[i] || !lonRef_[i]) {
-            continue; // unused slot, airborne, or dataref missing
+        if (modeS_[i] == 0 || !latRef_[i] || !lonRef_[i]) {
+            continue; // unused slot or dataref missing
         }
-        if (!std::isnan(groundElevationM) && eleRef_[i] &&
-            XPLMGetDatad(eleRef_[i]) - groundElevationM > kMaxGroundHeightM) {
-            continue; // climbing away although the on-ground flag is still set
-        }
+        // On the ground: weight on wheels, and not climbing away with a stuck flag
+        const bool high = !std::isnan(groundElevationM) && eleRef_[i] &&
+                          XPLMGetDatad(eleRef_[i]) - groundElevationM > kMaxGroundHeightM;
         AircraftState a;
         a.position = {XPLMGetDatad(latRef_[i]), XPLMGetDatad(lonRef_[i])};
         a.headingDeg = psi_[i];
-        a.onGround = true;
+        a.onGround = wow_[i] != 0 && !high;
         a.modeS = modeS_[i];
         a.callsign = nameField(&flightId_[i * kNameBytes], kNameBytes);
         a.icaoType = nameField(&icaoType_[i * kNameBytes], kNameBytes);
