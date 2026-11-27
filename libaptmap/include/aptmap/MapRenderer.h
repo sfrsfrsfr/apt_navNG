@@ -22,10 +22,12 @@ struct MapStyle {
     ImU32 runway, runwaySoft, runwayWater, runwayMarking;
     ImU32 centreline, edge, runwayHold, otherHold, white, otherLine;
     ImU32 taxiEdge, taxiEdgeRunway, taxiEdgeActive;
-    ImU32 startup;
+    ImU32 startup;                                   // parking positions without operation type
+    ImU32 startupGA, startupAirline, startupCargo, startupMilitary;
+    ImU32 parkingLabelBackground;                    // parking hover label (text in the type colour)
     ImU32 aircraft, aircraftShade, aircraftOutline;  // user aircraft: lit half, shaded half, edge
     ImU32 traffic, trafficShade, trafficOutline;     // other aircraft, same symbol
-    ImU32 labelBackground, labelText, runwayLabelText, startupLabelText;
+    ImU32 labelBackground, labelText, runwayLabelText;  // parking names use parkingColour()
     ImU32 compassNorth, compassNorthShade, compassSouth;  // north indicator needle
     float cornerRadius = 0.0f;  // background rounding in px (clipping the map to it is up to the caller)
 
@@ -49,11 +51,17 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &cam
                   const std::optional<AircraftMarker> &aircraft = std::nullopt,
                   std::span<const AircraftMarker> traffic = {}, ImFont *font = nullptr, float fontSize = 0.0f);
 
+// Colour of a parking position symbol (by operation type).
+ImU32 parkingColour(const MapStyle &style, ParkingUse use);
+
 // Hover label (text may have several lines) centred above a symbol of
 // `symbolPx` at screen point `at` (below it if there is no room), kept inside
-// the viewport; opaque background, `outline` border.
-void drawHoverLabel(ImDrawList &dl, const MapStyle &style, const std::string &text, ImVec2 at, float symbolPx,
-                    ImU32 outline, ImVec2 origin, ImVec2 size);
+// the viewport, with an `outline` border. Colours (alpha forced opaque).
+struct HoverLabelColours {
+    ImU32 text, background, outline;
+};
+void drawHoverLabel(ImDrawList &dl, const std::string &text, ImVec2 at, float symbolPx,
+                    const HoverLabelColours &colours, ImVec2 origin, ImVec2 size);
 
 // Scale bar in the bottom-left corner of the viewport.
 void drawScaleBar(ImDrawList &dl, const Camera &camera, ImVec2 origin, ImVec2 size, const MapStyle &style);

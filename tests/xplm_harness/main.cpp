@@ -841,7 +841,7 @@ int main(int argc, char **argv)
     {
         // Parking hover label. Symbols are drawn below 4 m/px only: switch to
         // "Follow aircraft" (1 m/px) with a click in the settings window, rest
-        // the mouse on a pixel of a parking symbol (its colour) for the 1 s
+        // the mouse on a pixel of a parking symbol (one of its colours) for the 1 s
         // delay, then switch back to "Whole airport".
         Window &sw = *g_windows[1];
         const auto *m = mapWindow();
@@ -858,7 +858,14 @@ int main(int argc, char **argv)
         for (int y = std::max(0, m->b + 40); y < std::min(h, m->t - 40) && px < 0; ++y) {
             for (int x = std::max(0, m->l + 40); x < std::min(w, m->r - 40); ++x) {
                 const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 3;
-                if (std::abs(base[i] - 120) < 6 && std::abs(base[i + 1] - 220) < 6 && base[i + 2] > 248) {
+                // Parking symbol colours (by operation type: none, airline, cargo, GA)
+                static const int colours[][3] = {{120, 220, 255}, {100, 225, 120}, {240, 110, 220}, {175, 150, 255}};
+                bool parking = false;
+                for (const auto &c : colours) {
+                    parking |= std::abs(base[i] - c[0]) < 4 && std::abs(base[i + 1] - c[1]) < 4 &&
+                               std::abs(base[i + 2] - c[2]) < 4;
+                }
+                if (parking) {
                     px = x;
                     py = y;
                     break;

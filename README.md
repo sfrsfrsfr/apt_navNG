@@ -60,7 +60,9 @@ the settings window.
   `icao_type`; the mode-S id if the traffic source sets neither). The map still
   lets clicks through: the mouse position is polled, and once X-Plane reports
   the cursor over the map, a window covering it hides the label.
-- **Parking positions** (layer "Parking", drawn below 4 m/px): resting the
+- **Parking positions** (layer "Parking", drawn below 4 m/px), coloured by
+  operation type: airline green, cargo violet, GA magenta, military red,
+  not given light blue (also their names and the hover label text and border). Resting the
   mouse on one for 1 s shows its name and, where the scenery gives them (row
   1301), the ICAO size class and the operation type (GA, Airline, Cargo, Mil),
   e.g. `113B` / `D, Airline`. An unnamed position shows its type.

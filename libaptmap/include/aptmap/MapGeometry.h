@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace aptmap {
@@ -88,13 +89,17 @@ struct TaxiEdgeShape {
     std::string name;
 };
 
+// Operation type of a parking position (apt.dat row 1301).
+enum class ParkingUse { Unknown, GeneralAviation, Airline, Cargo, Military };
+ParkingUse parkingUse(std::string_view operationType); // "airline" -> Airline; unknown/"none" -> Unknown
+
 struct StartupShape {
     Vec2                pos;
     float               headingDeg = 0.0f;
     aptdat::StartupType type = aptdat::StartupType::Misc;
     std::string         name;
     char                widthClass = 0;  // ICAO size class 'A'..'F'; 0 = not given (row 1301)
-    std::string         operationType;   // "airline", "cargo", ...; empty = not given (row 1301)
+    ParkingUse          use = ParkingUse::Unknown; // from the row 1301 operation type
 };
 
 struct Label {

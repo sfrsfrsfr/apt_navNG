@@ -74,16 +74,16 @@ TEST_CASE("hover: parking label text", "[hover]")
     s.type = aptdat::StartupType::Gate;
     s.name = "Gate 31";
     s.widthClass = 'B';
-    s.operationType = "airline";
+    s.use = ParkingUse::Airline;
     CHECK(parkingLabel(s) == "Gate 31\nB, Airline");
-    s.operationType = "general_aviation";
+    s.use = ParkingUse::GeneralAviation;
     CHECK(parkingLabel(s) == "Gate 31\nB, GA");
-    s.operationType = "military";
+    s.use = ParkingUse::Military;
     CHECK(parkingLabel(s) == "Gate 31\nB, Mil");
-    s.operationType = "cargo";
+    s.use = ParkingUse::Cargo;
     s.widthClass = 0;
     CHECK(parkingLabel(s) == "Gate 31\nCargo");
-    s.operationType = "none";
+    s.use = ParkingUse::Unknown;
     CHECK(parkingLabel(s) == "Gate 31"); // no 1301 details: one line
     s.widthClass = 'E';
     CHECK(parkingLabel(s) == "Gate 31\nE");

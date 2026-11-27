@@ -341,7 +341,7 @@ struct Builder {
         addTaxiNetwork();
         for (const auto &s : apt.startupLocations) {
             StartupShape shape{local(s.pos), static_cast<float>(s.headingDeg), s.type, s.name, s.widthClass,
-                               s.operationType};
+                               parkingUse(s.operationType)};
             g.bounds.add(shape.pos);
             g.startups.push_back(std::move(shape));
         }
@@ -382,6 +382,23 @@ aptdat::LatLon chooseOrigin(const aptdat::Airport &apt)
 }
 
 } // namespace
+
+ParkingUse parkingUse(std::string_view operationType)
+{
+    if (operationType == "general_aviation") {
+        return ParkingUse::GeneralAviation;
+    }
+    if (operationType == "airline") {
+        return ParkingUse::Airline;
+    }
+    if (operationType == "cargo") {
+        return ParkingUse::Cargo;
+    }
+    if (operationType == "military") {
+        return ParkingUse::Military;
+    }
+    return ParkingUse::Unknown;
+}
 
 MapGeometry buildMapGeometry(const aptdat::Airport &airport, const GeometryOptions &options)
 {

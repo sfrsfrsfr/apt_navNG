@@ -77,13 +77,16 @@ void MapWindow::updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec
             text = hex; // nothing else known: the mode-S id
         }
         const aptmap::Vec2 at = camera_.toScreen(m.pos, vsize);
-        aptmap::drawHoverLabel(dl, style, text, {at.x, at.y}, aptmap::aircraftSymbolPx(m, camera_.metresPerPixel),
-                               style.trafficOutline, {0, 0}, viewportSize);
+        aptmap::drawHoverLabel(dl, text, {at.x, at.y}, aptmap::aircraftSymbolPx(m, camera_.metresPerPixel),
+                               {style.runwayLabelText, style.labelBackground, style.trafficOutline}, {0, 0},
+                               viewportSize);
     } else {
         const auto &s = geometry_->startups[static_cast<std::size_t>(parking)];
         const aptmap::Vec2 at = camera_.toScreen(s.pos, vsize);
-        aptmap::drawHoverLabel(dl, style, aptmap::parkingLabel(s), {at.x, at.y},
-                               aptmap::parkingSymbolPx(camera_.metresPerPixel), style.startup, {0, 0}, viewportSize);
+        const ImU32 colour = aptmap::parkingColour(style, s.use);
+        aptmap::drawHoverLabel(dl, aptmap::parkingLabel(s), {at.x, at.y},
+                               aptmap::parkingSymbolPx(camera_.metresPerPixel),
+                               {colour, style.parkingLabelBackground, colour}, {0, 0}, viewportSize);
     }
 }
 

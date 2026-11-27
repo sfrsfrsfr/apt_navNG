@@ -318,8 +318,10 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
     if (hover_.update(hoverParking_ >= 0 ? hoverParking_ + 1 : 0, ImGui::GetTime())) {
         const auto &s = geometry_.startups[static_cast<std::size_t>(hoverParking_)];
         const aptmap::Vec2 at = camera_.toScreen(s.pos, toVec(size));
-        aptmap::drawHoverLabel(dl, style_, aptmap::parkingLabel(s), {origin.x + at.x, origin.y + at.y},
-                               aptmap::parkingSymbolPx(camera_.metresPerPixel), style_.startup, origin, size);
+        const ImU32 colour = aptmap::parkingColour(style_, s.use);
+        aptmap::drawHoverLabel(dl, aptmap::parkingLabel(s), {origin.x + at.x, origin.y + at.y},
+                               aptmap::parkingSymbolPx(camera_.metresPerPixel),
+                               {colour, style_.parkingLabelBackground, colour}, origin, size);
     }
     if (!hoverText_.empty()) {
         const ImVec2 ts = ImGui::CalcTextSize(hoverText_.c_str());

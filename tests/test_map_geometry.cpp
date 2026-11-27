@@ -247,9 +247,15 @@ TEST_CASE("geometry: parking positions keep size class and operation type", "[ma
     REQUIRE(g.startups.size() == 2);
     CHECK(g.startups[0].name == "Gate 31");
     CHECK(g.startups[0].widthClass == 'B');
-    CHECK(g.startups[0].operationType == "airline");
+    CHECK(g.startups[0].use == ParkingUse::Airline);
     CHECK(g.startups[1].widthClass == 0);
-    CHECK(g.startups[1].operationType.empty());
+    CHECK(g.startups[1].use == ParkingUse::Unknown);
+
+    CHECK(parkingUse("general_aviation") == ParkingUse::GeneralAviation);
+    CHECK(parkingUse("cargo") == ParkingUse::Cargo);
+    CHECK(parkingUse("military") == ParkingUse::Military);
+    CHECK(parkingUse("none") == ParkingUse::Unknown);
+    CHECK(parkingUse("") == ParkingUse::Unknown);
 }
 
 TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")

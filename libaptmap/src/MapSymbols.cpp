@@ -67,14 +67,12 @@ std::string parkingLabel(const StartupShape &s)
         details = s.widthClass;
     }
     std::string op;
-    if (s.operationType == "general_aviation") {
-        op = "GA";
-    } else if (s.operationType == "airline") {
-        op = "Airline";
-    } else if (s.operationType == "cargo") {
-        op = "Cargo";
-    } else if (s.operationType == "military") {
-        op = "Mil";
+    switch (s.use) {
+    case ParkingUse::GeneralAviation: op = "GA"; break;
+    case ParkingUse::Airline:         op = "Airline"; break;
+    case ParkingUse::Cargo:           op = "Cargo"; break;
+    case ParkingUse::Military:        op = "Mil"; break;
+    case ParkingUse::Unknown:         break;
     }
     if (!op.empty()) {
         details += (details.empty() ? "" : ", ") + op;

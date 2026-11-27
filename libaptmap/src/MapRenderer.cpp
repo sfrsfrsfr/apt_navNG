@@ -33,7 +33,12 @@ MapStyle MapStyle::dark()
     s.taxiEdge = IM_COL32(80, 200, 255, 200);
     s.taxiEdgeRunway = IM_COL32(255, 255, 255, 120);
     s.taxiEdgeActive = IM_COL32(255, 80, 80, 220);
-    s.startup = IM_COL32(120, 220, 255, 255);
+    s.startup = IM_COL32(120, 220, 255, 255);          // light blue: no operation type
+    s.startupAirline = IM_COL32(100, 225, 120, 255);   // green
+    s.startupCargo = IM_COL32(175, 150, 255, 255);     // violet
+    s.startupGA = IM_COL32(240, 110, 220, 255);        // magenta
+    s.startupMilitary = IM_COL32(255, 90, 80, 255);    // red
+    s.parkingLabelBackground = IM_COL32(88, 92, 100, 255); // grey, lighter than pavements
     s.aircraft = IM_COL32(255, 72, 60, 255);        // red, lit half
     s.aircraftShade = IM_COL32(168, 18, 18, 255);   // red, shaded half
     s.aircraftOutline = IM_COL32(70, 0, 0, 255);
@@ -43,7 +48,6 @@ MapStyle MapStyle::dark()
     s.labelBackground = IM_COL32(10, 14, 18, 210);
     s.labelText = IM_COL32(255, 220, 60, 255);
     s.runwayLabelText = IM_COL32(255, 255, 255, 255);
-    s.startupLabelText = IM_COL32(150, 225, 255, 255);
     s.compassNorth = IM_COL32(240, 240, 240, 255);       // north half: white, lit side
     s.compassNorthShade = IM_COL32(160, 164, 170, 255);  // shaded side
     s.compassSouth = IM_COL32(80, 84, 92, 255);          // south half: dark grey
@@ -353,7 +357,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImVec2 tip{p.x + fwd.x * len * 0.6f, p.y + fwd.y * len * 0.6f};
             const ImVec2 l{p.x - fwd.x * len * 0.4f + side.x * len * 0.3f, p.y - fwd.y * len * 0.4f + side.y * len * 0.3f};
             const ImVec2 r{p.x - fwd.x * len * 0.4f - side.x * len * 0.3f, p.y - fwd.y * len * 0.4f - side.y * len * 0.3f};
-            dl.AddTriangle(tip, l, r, st.startup, 1.2f);
+            dl.AddTriangle(tip, l, r, parkingColour(st, s.use), 1.2f);
         }
     }
 
@@ -404,7 +408,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
                 continue;
             }
             const ImVec2 p = x(s.pos);
-            labels.place({p.x, p.y + fontSize * 1.1f}, s.name, st.startupLabelText);
+            labels.place({p.x, p.y + fontSize * 1.1f}, s.name, parkingColour(st, s.use));
         }
     }
 
@@ -425,8 +429,20 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     return labels.stats;
 }
 
-void drawHoverLabel(ImDrawList &dl, const MapStyle &style, const std::string &text, ImVec2 at, float symbolPx,
-                    ImU32 outline, ImVec2 origin, ImVec2 size)
+ImU32 parkingColour(const MapStyle &style, ParkingUse use)
+{
+    switch (use) {
+    case ParkingUse::GeneralAviation: return style.startupGA;
+    case ParkingUse::Airline:         return style.startupAirline;
+    case ParkingUse::Cargo:           return style.startupCargo;
+    case ParkingUse::Military:        return style.startupMilitary;
+    case ParkingUse::Unknown:         break;
+    }
+    return style.startup;
+}
+
+void drawHoverLabel(ImDrawList &dl, const std::string &text, ImVec2 at, float symbolPx,
+                    const HoverLabelColours &colours, ImVec2 origin, ImVec2 size)
 {
     const float half = symbolPx * 0.5f;
     const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
@@ -438,10 +454,10 @@ void drawHoverLabel(ImDrawList &dl, const MapStyle &style, const std::string &te
     }
     x0 = std::clamp(x0, origin.x + 2.0f, std::max(origin.x + 2.0f, origin.x + size.x - w - 2.0f));
     y0 = std::clamp(y0, origin.y + 2.0f, std::max(origin.y + 2.0f, origin.y + size.y - h - 2.0f));
-    const ImU32 background = style.labelBackground | IM_COL32_A_MASK; // opaque, whatever the transparency
-    dl.AddRectFilled({x0, y0}, {x0 + w, y0 + h}, background, padY * 2.0f);
-    dl.AddRect({x0, y0}, {x0 + w, y0 + h}, outline, padY * 2.0f);
-    dl.AddText({x0 + padX, y0 + padY}, style.runwayLabelText, text.c_str());
+    // Opaque, whatever the map transparency
+    dl.AddRectFilled({x0, y0}, {x0 + w, y0 + h}, colours.background | IM_COL32_A_MASK, padY * 2.0f);
+    dl.AddRect({x0, y0}, {x0 + w, y0 + h}, colours.outline | IM_COL32_A_MASK, padY * 2.0f);
+    dl.AddText({x0 + padX, y0 + padY}, colours.text | IM_COL32_A_MASK, text.c_str());
 }
 
 void drawScaleBar(ImDrawList &dl, const Camera &cam, ImVec2 origin, ImVec2 size, const MapStyle &st)
