@@ -340,7 +340,8 @@ struct Builder {
         }
         addTaxiNetwork();
         for (const auto &s : apt.startupLocations) {
-            StartupShape shape{local(s.pos), static_cast<float>(s.headingDeg), s.type, s.name};
+            StartupShape shape{local(s.pos), static_cast<float>(s.headingDeg), s.type, s.name, s.widthClass,
+                               s.operationType};
             g.bounds.add(shape.pos);
             g.startups.push_back(std::move(shape));
         }

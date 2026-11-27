@@ -27,4 +27,62 @@ int aircraftAt(std::span<const AircraftMarker> aircraft, const Camera &camera, V
     return best;
 }
 
+float parkingSymbolPx(double metresPerPixel)
+{
+    return std::clamp(12.0f / static_cast<float>(metresPerPixel), 5.0f, 40.0f);
+}
+
+int parkingAt(std::span<const StartupShape> startups, const Camera &camera, Vec2 viewportSize, Vec2 point)
+{
+    if (!(camera.metresPerPixel < kParkingMaxMetresPerPixel) || point.x < 0 || point.y < 0 ||
+        point.x >= viewportSize.x || point.y >= viewportSize.y) {
+        return -1;
+    }
+    const float r = std::max(parkingSymbolPx(camera.metresPerPixel) * 0.6f, 8.0f);
+    int best = -1;
+    float bestDist = 0.0f;
+    for (std::size_t i = 0; i < startups.size(); ++i) {
+        const float d = length(camera.toScreen(startups[i].pos, viewportSize) - point);
+        if (d <= r && (best < 0 || d < bestDist)) {
+            best = static_cast<int>(i);
+            bestDist = d;
+        }
+    }
+    return best;
+}
+
+std::string parkingLabel(const StartupShape &s)
+{
+    std::string text = s.name;
+    if (text.empty()) {
+        switch (s.type) {
+        case aptdat::StartupType::Gate:    text = "Gate"; break;
+        case aptdat::StartupType::Hangar:  text = "Hangar"; break;
+        case aptdat::StartupType::TieDown: text = "Tie-down"; break;
+        case aptdat::StartupType::Misc:    text = "Parking"; break;
+        }
+    }
+    std::string details;
+    if (s.widthClass >= 'A' && s.widthClass <= 'F') {
+        details = s.widthClass;
+    }
+    std::string op;
+    if (s.operationType == "general_aviation") {
+        op = "GA";
+    } else if (s.operationType == "airline") {
+        op = "Airline";
+    } else if (s.operationType == "cargo") {
+        op = "Cargo";
+    } else if (s.operationType == "military") {
+        op = "Mil";
+    }
+    if (!op.empty()) {
+        details += (details.empty() ? "" : ", ") + op;
+    }
+    if (!details.empty()) {
+        text += "\n" + details;
+    }
+    return text;
+}
+
 } // namespace aptmap

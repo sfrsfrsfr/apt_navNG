@@ -50,3 +50,47 @@ TEST_CASE("hover: label only after resting on the same aircraft", "[hover]")
     CHECK_FALSE(hover.update(8, 6.7));   // back: restart
     CHECK(hover.update(8, 7.7));
 }
+
+TEST_CASE("hover: parking hit test only where the symbols are drawn", "[hover]")
+{
+    Camera cam; // 1 m/px: 12 px symbol, hit within 8 px (minimum)
+    const Vec2 vp{400, 300};
+    std::vector<StartupShape> parking(2);
+    parking[0].pos = {0, 0};
+    parking[1].pos = {50, 0};
+    CHECK(aircraftAt({}, cam, vp, {200, 150}) == -1);
+    CHECK(parkingAt(parking, cam, vp, {205, 150}) == 0);
+    CHECK(parkingAt(parking, cam, vp, {209, 150}) == -1);
+    CHECK(parkingAt(parking, cam, vp, {247, 150}) == 1);
+    cam.metresPerPixel = 0.1; // 40 px symbol (maximum): within 24 px
+    CHECK(parkingSymbolPx(cam.metresPerPixel) == 40.0f);
+    CHECK(parkingAt(parking, cam, vp, {223, 150}) == 0);
+    cam.metresPerPixel = 4.0; // symbols not drawn
+    CHECK(parkingAt(parking, cam, vp, {200, 150}) == -1);
+}
+
+TEST_CASE("hover: parking label text", "[hover]")
+{
+    StartupShape s;
+    s.type = aptdat::StartupType::Gate;
+    s.name = "Gate 31";
+    s.widthClass = 'B';
+    s.operationType = "airline";
+    CHECK(parkingLabel(s) == "Gate 31\nB, Airline");
+    s.operationType = "general_aviation";
+    CHECK(parkingLabel(s) == "Gate 31\nB, GA");
+    s.operationType = "military";
+    CHECK(parkingLabel(s) == "Gate 31\nB, Mil");
+    s.operationType = "cargo";
+    s.widthClass = 0;
+    CHECK(parkingLabel(s) == "Gate 31\nCargo");
+    s.operationType = "none";
+    CHECK(parkingLabel(s) == "Gate 31"); // no 1301 details: one line
+    s.widthClass = 'E';
+    CHECK(parkingLabel(s) == "Gate 31\nE");
+    s.name.clear();
+    s.widthClass = 0;
+    CHECK(parkingLabel(s) == "Gate");
+    s.type = aptdat::StartupType::TieDown;
+    CHECK(parkingLabel(s) == "Tie-down");
+}

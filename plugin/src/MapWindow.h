@@ -30,7 +30,7 @@ struct AircraftState {
 class MapWindow : public ImGuiXpWindow {
 public:
     static constexpr double kFitMargin = 0.03; // whole-airport view: margin per side (fraction)
-    static constexpr double kHoverDelay = 1.0;  // seconds before a traffic label shows
+    static constexpr double kHoverDelay = 1.0;  // seconds before a traffic / parking label shows
 
     MapWindow(const WindowParams &params, const Settings &settings);
 
@@ -45,7 +45,8 @@ public:
 
     // Other aircraft to show (already filtered, e.g. on the ground only);
     // also called every frame. Resting the mouse on one for kHoverDelay
-    // seconds shows its callsign and type.
+    // seconds shows its callsign and type (on a parking position: its name,
+    // size class and operation type).
     using TrafficSource = std::function<void(std::vector<AircraftState> &)>;
     void setTrafficSource(TrafficSource source) { trafficSource_ = std::move(source); }
 

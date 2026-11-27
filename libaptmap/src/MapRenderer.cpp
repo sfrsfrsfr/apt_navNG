@@ -339,8 +339,8 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
         }
     }
 
-    if (layers.startups && mpp < 4.0f) {
-        const float len = px(12.0f, 5.0f, 40.0f);
+    if (layers.startups && mpp < kParkingMaxMetresPerPixel) {
+        const float len = parkingSymbolPx(mpp);
         for (const auto &s : g.startups) {
             if (!view.contains(s.pos)) {
                 continue;

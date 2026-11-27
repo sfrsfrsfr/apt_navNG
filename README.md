@@ -60,6 +60,11 @@ the settings window.
   `icao_type`; the mode-S id if the traffic source sets neither). The map still
   lets clicks through: the mouse position is polled, and once X-Plane reports
   the cursor over the map, a window covering it hides the label.
+- **Parking positions** (layer "Parking", drawn below 4 m/px): resting the
+  mouse on one for 1 s shows its name and, where the scenery gives them (row
+  1301), the ICAO size class and the operation type (GA, Airline, Cargo, Mil),
+  e.g. `113B` / `D, Airline`. An unnamed position shows its type.
+
 - **Airport detection** (once per second): the airport whose area contains the
   aircraft (boundary, else the outline of its pavements/runways/taxiways), else
   the nearest one within 1 NM. When the aircraft leaves that range airborne, the
@@ -111,7 +116,7 @@ Commands (assign keys in X-Plane's keyboard settings):
 top of a real OpenGL context and runs a scripted session (indexing, airport
 detection, rendering, snap commands, enlarged map, settings window (height
 fitted to the sections opened by simulated clicks), auto-close,
-auto show after landing, traffic hover label, settings saved), writing screenshots to the work directory:
+auto show after landing, traffic and parking hover labels, settings saved), writing screenshots to the work directory:
 
 ```bash
 build/debug/tests/xplm_harness/xplm-harness build/debug/AptNavNG/lin_x64/AptNavNG.xpl \

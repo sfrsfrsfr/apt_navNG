@@ -66,29 +66,42 @@ void MapWindow::drawHoverLabel(ImDrawList &dl, const aptmap::MapStyle &style, co
 
 void MapWindow::updateHover(ImDrawList &dl, const aptmap::MapStyle &style, ImVec2 viewportSize)
 {
+    // Aircraft are drawn on top of parking positions, so they win
     const aptmap::Vec2 vsize{viewportSize.x, viewportSize.y};
-    int traffic = -1;
+    int traffic = -1, parking = -1;
     float mx, my;
     if (mousePosition(mx, my)) {
         traffic = aptmap::aircraftAt(trafficMarkers_, camera_, vsize, {mx, my});
+        if (traffic < 0 && settings_.layers.startups) {
+            parking = aptmap::parkingAt(geometry_->startups, camera_, vsize, {mx, my});
+        }
     }
-    const int id = traffic >= 0 ? traffic_[static_cast<std::size_t>(traffic)].modeS : 0;
+    constexpr int kParkingIds = 0x1000000; // above any 24-bit mode-S id
+    const int id = traffic >= 0   ? traffic_[static_cast<std::size_t>(traffic)].modeS
+                   : parking >= 0 ? kParkingIds + parking
+                                  : 0;
     if (!hover_.update(id, XPLMGetElapsedTime())) {
         return;
     }
-    const auto &a = traffic_[static_cast<std::size_t>(traffic)];
-    const auto &m = trafficMarkers_[static_cast<std::size_t>(traffic)];
-    std::string text = a.callsign;
-    if (!a.icaoType.empty()) {
-        text += (text.empty() ? "" : "  ") + a.icaoType;
+    if (traffic >= 0) {
+        const auto &a = traffic_[static_cast<std::size_t>(traffic)];
+        const auto &m = trafficMarkers_[static_cast<std::size_t>(traffic)];
+        std::string text = a.callsign;
+        if (!a.icaoType.empty()) {
+            text += (text.empty() ? "" : "  ") + a.icaoType;
+        }
+        if (text.empty()) {
+            char hex[16];
+            std::snprintf(hex, sizeof hex, "%06X", static_cast<unsigned>(a.modeS) & 0xFFFFFFu);
+            text = hex; // nothing else known: the mode-S id
+        }
+        drawHoverLabel(dl, style, text, camera_.toScreen(m.pos, vsize),
+                       aptmap::aircraftSymbolPx(m, camera_.metresPerPixel), style.trafficOutline, viewportSize);
+    } else {
+        const auto &s = geometry_->startups[static_cast<std::size_t>(parking)];
+        drawHoverLabel(dl, style, aptmap::parkingLabel(s), camera_.toScreen(s.pos, vsize),
+                       aptmap::parkingSymbolPx(camera_.metresPerPixel), style.startup, viewportSize);
     }
-    if (text.empty()) {
-        char hex[16];
-        std::snprintf(hex, sizeof hex, "%06X", static_cast<unsigned>(a.modeS) & 0xFFFFFFu);
-        text = hex; // nothing else known: the mode-S id
-    }
-    drawHoverLabel(dl, style, text, camera_.toScreen(m.pos, vsize),
-                   aptmap::aircraftSymbolPx(m, camera_.metresPerPixel), style.trafficOutline, viewportSize);
 }
 
 void MapWindow::buildUi()
@@ -147,7 +160,7 @@ void MapWindow::buildUi()
     aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, settings_.layers, style, marker, trafficMarkers_);
     aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
 
-    // Traffic label after the mouse rests on an aircraft for kHoverDelay
+    // Traffic / parking label after the mouse rests on one for kHoverDelay
     updateHover(dl, style, size);
 
     // Airport name in the top-left corner

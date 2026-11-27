@@ -237,6 +237,21 @@ TEST_CASE("geometry: empty airport still has bounds", "[map]")
     CHECK(g.pavements.empty());
 }
 
+TEST_CASE("geometry: parking positions keep size class and operation type", "[map]")
+{
+    const auto g = buildMapGeometry(parse("1 0 0 0 XPRK Parking\n"
+                                          "1300 0.0001 0.0001 90 gate jets Gate 31\n"
+                                          "1301 B airline dlh\n"
+                                          "1300 0.0002 0.0001 90 tie_down props 7\n"
+                                          "99\n"));
+    REQUIRE(g.startups.size() == 2);
+    CHECK(g.startups[0].name == "Gate 31");
+    CHECK(g.startups[0].widthClass == 'B');
+    CHECK(g.startups[0].operationType == "airline");
+    CHECK(g.startups[1].widthClass == 0);
+    CHECK(g.startups[1].operationType.empty());
+}
+
 TEST_CASE("camera: transforms, rotation, zoom and fit", "[map]")
 {
     const Vec2 vp{800, 600};

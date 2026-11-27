@@ -1,11 +1,13 @@
 #pragma once
 
-// Map symbols for aircraft: size as drawn and hit testing (no UI dependency;
-// MapRenderer draws with these sizes).
+// Map symbols for aircraft and parking positions: size as drawn, hit testing
+// and hover label text (no UI dependency; MapRenderer draws with these sizes).
 
 #include "aptmap/Camera.h"
+#include "aptmap/MapGeometry.h"
 
 #include <span>
+#include <string>
 
 namespace aptmap {
 
@@ -23,5 +25,20 @@ float aircraftSymbolPx(const AircraftMarker &aircraft, double metresPerPixel);
 // down): within half the symbol length (at least 8 px) of its position; the
 // nearest one if several; -1 if none.
 int aircraftAt(std::span<const AircraftMarker> aircraft, const Camera &camera, Vec2 viewportSize, Vec2 point);
+
+// Parking position symbols are drawn below this scale only.
+constexpr double kParkingMaxMetresPerPixel = 4.0;
+
+// Length in screen pixels of a parking position symbol at `metresPerPixel`.
+float parkingSymbolPx(double metresPerPixel);
+
+// Index of the parking position whose symbol is under `point` (as
+// aircraftAt; at least 8 px); -1 if none or the symbols are not drawn at this scale.
+int parkingAt(std::span<const StartupShape> startups, const Camera &camera, Vec2 viewportSize, Vec2 point);
+
+// Hover label of a parking position: the name (or its type if unnamed), then,
+// if the scenery gives them, size class and operation type on a second line:
+// "Gate 31\nB, Airline".
+std::string parkingLabel(const StartupShape &startup);
 
 } // namespace aptmap

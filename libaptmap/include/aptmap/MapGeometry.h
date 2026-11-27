@@ -93,6 +93,8 @@ struct StartupShape {
     float               headingDeg = 0.0f;
     aptdat::StartupType type = aptdat::StartupType::Misc;
     std::string         name;
+    char                widthClass = 0;  // ICAO size class 'A'..'F'; 0 = not given (row 1301)
+    std::string         operationType;   // "airline", "cargo", ...; empty = not given (row 1301)
 };
 
 struct Label {

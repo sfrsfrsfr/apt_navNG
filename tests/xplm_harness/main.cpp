@@ -7,7 +7,7 @@
 // Test mode (default) checks: start/enable, background indexing, airport
 // detection, map rendering, snap commands, settings window (height fits
 // the content as sections open and close), auto-close
-// when airborne out of range, auto show after landing, traffic hover label,
+// when airborne out of range, auto show after landing, traffic and parking hover labels,
 // settings saved on stop.
 //
 // --preview FILE.png: only opens the settings window (default settings) and
@@ -837,6 +837,60 @@ int main(int argc, char **argv)
     }
     press("aptnavng/settings");
     expect(!g_windows[1]->visible, "settings command closes the settings window");
+
+    {
+        // Parking hover label. Symbols are drawn below 4 m/px only: switch to
+        // "Follow aircraft" (1 m/px) with a click in the settings window, rest
+        // the mouse on a pixel of a parking symbol (its colour) for the 1 s
+        // delay, then switch back to "Whole airport".
+        Window &sw = *g_windows[1];
+        const auto *m = mapWindow();
+        press("aptnavng/settings");
+        drawFrame(win);
+        drawFrame(win);
+        clickWindow(win, sw, 140, 89); // "Follow aircraft" radio button
+        press("aptnavng/settings");
+        drawFrame(win);
+        drawFrame(win);
+        int w, h;
+        const auto base = readPixels(win, w, h); // bottom row first
+        int px = -1, py = -1;
+        for (int y = std::max(0, m->b + 40); y < std::min(h, m->t - 40) && px < 0; ++y) {
+            for (int x = std::max(0, m->l + 40); x < std::min(w, m->r - 40); ++x) {
+                const std::size_t i = (static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)) * 3;
+                if (std::abs(base[i] - 120) < 6 && std::abs(base[i + 1] - 220) < 6 && base[i + 2] > 248) {
+                    px = x;
+                    py = y;
+                    break;
+                }
+            }
+        }
+        expect(px >= 0, "parking symbol found in follow mode");
+        if (px >= 0) {
+            g_mouseX = px * kScreenW / w;
+            g_mouseY = py * kScreenH / h;
+            drawFrame(win);
+            expect(differingPixels(base, readPixels(win, w, h)) == 0, "no parking label right after the mouse arrives");
+            const double until = now() + 1.2;
+            while (now() < until) {
+                drawFrame(win);
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            }
+            drawFrame(win);
+            const std::size_t labelPixels = differingPixels(base, readPixels(win, w, h));
+            expect(labelPixels > 200, "parking label after resting 1 s on a parking position (" +
+                                          std::to_string(labelPixels) + " pixels)");
+            screenshot(win, g_work + "/2c_parking_hover.ppm");
+            g_mouseX = g_mouseY = -10000;
+            drawFrame(win);
+            expect(differingPixels(base, readPixels(win, w, h)) == 0, "parking label gone when the mouse leaves");
+        }
+        press("aptnavng/settings");
+        drawFrame(win);
+        drawFrame(win);
+        clickWindow(win, sw, 20, 89); // "Whole airport" radio button
+        press("aptnavng/settings");
+    }
 
     // Fly away with the enlarged map: airborne and out of range -> auto-close
     const int normalW = mapWindow()->r - mapWindow()->l, normalH = mapWindow()->t - mapWindow()->b;
