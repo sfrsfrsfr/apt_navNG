@@ -69,7 +69,7 @@ void forEachBool(Settings &s, Fn &&fn)
         fn(key("boundary"), layers->boundary);
         fn(key("pavements"), layers->pavements);
         fn(key("runways"), layers->runways);
-        fn(key("lines"), layers->lines);
+        fn(key("taxi_lines"), layers->taxiLines); // older files: "lines" (read as this)
         fn(key("taxi_network"), layers->taxiNetwork);
         fn(key("runway_labels"), layers->runwayLabels);
         fn(key("taxiway_labels"), layers->taxiwayLabels);
@@ -161,8 +161,12 @@ Settings readSettings(std::istream &in)
         if (eq == std::string_view::npos) {
             continue;
         }
-        const std::string_view key = trim(l.substr(0, eq));
+        std::string key(trim(l.substr(0, eq)));
         const std::string_view value = trim(l.substr(eq + 1));
+        // Older files: one "lines" layer, now "taxi_lines" (the other lines are not drawn in the sim)
+        if (key == "layer_lines" || key == "enlarged_layer_lines") {
+            key.replace(key.size() - 5, 5, "taxi_lines");
+        }
 
         if (key == "view_mode") {
             if (value == "fit") {

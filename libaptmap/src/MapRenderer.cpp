@@ -321,9 +321,9 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
         }
     }
 
-    if (layers.lines) {
+    if (layers.taxiLines || layers.otherLines) {
         for (const auto &l : g.lines) {
-            if (!view.intersects(l.bounds)) {
+            if (!(l.taxi ? layers.taxiLines : layers.otherLines) || !view.intersects(l.bounds)) {
                 continue;
             }
             // Real painted width, with a floor so lines stay visible zoomed out:

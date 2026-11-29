@@ -52,6 +52,11 @@ LineClass classifyLine(int t)
     }
 }
 
+bool isTaxiLine(int t)
+{
+    return (t >= 1 && t <= 14) || t == 19 || (t >= 51 && t <= 64);
+}
+
 bool isGuideLine(int t)
 {
     switch (t) {
@@ -259,13 +264,15 @@ struct Builder {
             const LineClass cls = classifyLine(a.lineType);
             const float widthM = lineWidthMetres(a.lineType);
             const bool guide = isGuideLine(a.lineType);
-            if (open && cur.cls == cls && cur.widthM == widthM && cur.guide == guide) {
+            const bool taxi = isTaxiLine(a.lineType);
+            if (open && cur.cls == cls && cur.widthM == widthM && cur.guide == guide && cur.taxi == taxi) {
                 cur.points.insert(cur.points.end(), pts.begin() + 1, pts.end());
             } else {
                 flush();
                 cur.cls = cls;
                 cur.widthM = widthM;
                 cur.guide = guide;
+                cur.taxi = taxi;
                 cur.points = pts;
                 open = true;
             }

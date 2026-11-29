@@ -146,6 +146,7 @@ void MapWindow::buildUi()
 
     aptmap::MapLayers shown = layers(); // normal or enlarged map
     shown.edgeLights = false;           // viewer only: not drawn in the sim
+    shown.otherLines = false;           // viewer only: the sim map shows taxi lines only
     aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, shown, style, marker, trafficMarkers_, route_);
     aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
 

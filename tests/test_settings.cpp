@@ -69,7 +69,7 @@ TEST_CASE("settings: unknown keys, junk and invalid values are ignored", "[setti
     CHECK(s.windowHeight == d.windowHeight);
     CHECK(s.snapMargin == 250);
     CHECK(s.headingUp == d.headingUp);
-    CHECK_FALSE(s.layers.lines);
+    CHECK_FALSE(s.layers.taxiLines); // older key "layer_lines"
     CHECK(s.viewMode == d.viewMode);
     CHECK(s.autoShowSize == d.autoShowSize);
     CHECK(s.surfaceOpacity == Approx(0.5f));

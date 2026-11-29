@@ -191,6 +191,35 @@ TEST_CASE("geometry: taxiway edge lights (102 blue, 106 red), also without paint
     CHECK(g.bounds.max.x == Approx(50).epsilon(1e-3)); // unpainted lights count for the bounds
 }
 
+TEST_CASE("geometry: taxi lines and other lines are separate", "[map]")
+{
+    CHECK(isTaxiLine(1));
+    CHECK(isTaxiLine(14));
+    CHECK(isTaxiLine(19));
+    CHECK(isTaxiLine(51));
+    CHECK(isTaxiLine(64));
+    CHECK_FALSE(isTaxiLine(20)); // road edge
+    CHECK_FALSE(isTaxiLine(30)); // red line
+    CHECK_FALSE(isTaxiLine(42)); // green line
+    CHECK_FALSE(isTaxiLine(70));
+    CHECK_FALSE(isTaxiLine(92));
+
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XTXO TaxiOther\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "120\n"
+                  "111 0 0 1\n"         // taxiway centreline 0->1
+                  "111 0 %.9f 20\n"     // road edge 1->2
+                  "115 0 %.9f\n"
+                  "99\n",
+                  10 * kM, 20 * kM);
+    const auto g = buildMapGeometry(parse(text));
+    REQUIRE(g.lines.size() == 2);
+    CHECK(g.lines[0].taxi);
+    CHECK_FALSE(g.lines[1].taxi);
+}
+
 TEST_CASE("geometry: same line class with different widths is split", "[map]")
 {
     char text[512];

@@ -23,6 +23,9 @@ SurfaceClass classifySurface(int surfaceCode);
 // Painted line categories (apt.dat line type codes collapsed for a map).
 enum class LineClass { Centreline, Edge, RunwayHold, OtherHold, White, Other };
 LineClass classifyLine(int lineType);
+// Taxiway markings (yellow): types 1-14, 19 and the black-bordered 51-64;
+// the rest (roads 20-25 / 70-75, red, orange, blue, green lines) are "other".
+bool isTaxiLine(int lineType);
 // Lines aircraft follow: taxiway centrelines (1, 7, 10 and their black-bordered
 // 51, 57, 60) and parking lead-in lines (8, 9, 58, 59).
 bool isGuideLine(int lineType);
@@ -62,6 +65,7 @@ struct LineShape {
     LineClass         cls = LineClass::Other;
     float             widthM = 0.3f;          // painted width (lineWidthMetres)
     bool              guide = false;          // aircraft follow it (isGuideLine): taxi route fallback
+    bool              taxi = false;           // taxiway marking (isTaxiLine): "Taxi lines" layer, else "Other lines"
     std::vector<Vec2> points;                 // polyline; closed rings repeat the first point
     Bounds            bounds;
 };

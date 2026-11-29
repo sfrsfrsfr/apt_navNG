@@ -353,7 +353,7 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::Checkbox("Pavements", &layers_.pavements);
         ImGui::Checkbox("Runways", &layers_.runways);
         ImGui::SameLine(width * 0.5f);
-        ImGui::Checkbox("Lines", &layers_.lines);
+        ImGui::Checkbox("Taxi lines", &layers_.taxiLines);
         ImGui::Checkbox("Taxi network", &layers_.taxiNetwork);
         ImGui::SameLine(width * 0.5f);
         ImGui::Checkbox("Taxiway names", &layers_.taxiwayLabels);
@@ -361,6 +361,8 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::SameLine(width * 0.5f);
         ImGui::Checkbox("Parking names", &layers_.startupLabels);
         ImGui::Checkbox("Edge lights", &layers_.edgeLights);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Other lines", &layers_.otherLines);
     }
 
     if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen)) {

@@ -149,7 +149,7 @@ void SettingsWindow::buildUi()
         ImGui::PushID(which); // distinct widget ids per set
         pair("Boundary", &l.boundary, "Pavements", &l.pavements);
         pair("Runways", &l.runways, "Runway names", &l.runwayLabels);
-        pair("Lines", &l.lines, "Taxi network", &l.taxiNetwork);
+        pair("Taxi lines", &l.taxiLines, "Taxi network", &l.taxiNetwork);
         pair("Taxiway names", &l.taxiwayLabels, "Parking", &l.startups);
         pair("Parking names", &l.startupLabels, "Multiplayer", &l.traffic);
         ImGui::PopID();
