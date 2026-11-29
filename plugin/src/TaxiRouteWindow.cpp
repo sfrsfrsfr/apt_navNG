@@ -209,6 +209,30 @@ void TaxiRouteWindow::buildUi()
             if (route_->source == aptmap::TaxiRoute::Source::Lines) {
                 ImGui::TextDisabled("Along the taxi lines (no taxi route network).");
             }
+            // Size check
+            const ImVec4 amber{1.0f, 0.75f, 0.3f, 1.0f};
+            const char cls = route_->aircraftClass;
+            if (!cls) {
+                ImGui::TextDisabled("Aircraft size unknown: taxiway widths not checked.");
+            } else if (route_->source == aptmap::TaxiRoute::Source::Lines) {
+                ImGui::TextDisabled("Aircraft class %c; taxi lines have no widths: not checked.", cls);
+            } else if (route_->sizeChecked) {
+                ImGui::TextDisabled("Aircraft class %c: all taxiways wide enough.", cls);
+            } else {
+                std::string narrow;
+                for (const auto &t : route_->narrowTaxiways) {
+                    narrow += (narrow.empty() ? "" : ", ") + t;
+                }
+                ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                ImGui::TextWrapped("Too narrow for class %c: %s (no route without %s).", cls, narrow.c_str(),
+                                   route_->narrowTaxiways.size() == 1 ? "it" : "them");
+                ImGui::PopStyleColor();
+            }
+            for (const auto &w : route_->warnings) {
+                ImGui::PushStyleColor(ImGuiCol_Text, amber);
+                ImGui::TextWrapped("%s", w.c_str());
+                ImGui::PopStyleColor();
+            }
         } else {
             ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 0.45f, 0.4f, 1.0f});
             ImGui::TextWrapped("%s", route_->error.c_str());

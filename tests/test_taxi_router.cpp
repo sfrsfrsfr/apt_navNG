@@ -17,7 +17,8 @@ constexpr double kM = 1.0 / 111195.08; // 1 m in degrees at the equator (datum 0
 
 // Square A(0,0) B(100,0) C(100,100) D(0,100), metres east / north.
 // A-B taxiway "A", B-C taxiway "B" (oneway optional), A-D runway, D-C taxiway "C".
-std::string square(bool bcOneWayBackwards)
+// Width classes: A-B `abClass`, the others C.
+std::string square(bool bcOneWayBackwards, char abClass = 'C')
 {
     char text[1024];
     std::snprintf(text, sizeof text,
@@ -27,12 +28,12 @@ std::string square(bool bcOneWayBackwards)
                   "1201 0 %.9f both 1 B\n"
                   "1201 %.9f %.9f both 2 C\n"
                   "1201 %.9f 0 both 3 D\n"
-                  "1202 0 1 twoway taxiway_C A\n"
+                  "1202 0 1 twoway taxiway_%c A\n"
                   "%s"
                   "1202 0 3 twoway runway 09/27\n"
                   "1202 3 2 twoway taxiway_C C\n"
                   "99\n",
-                  100 * kM, 100 * kM, 100 * kM, 100 * kM,
+                  100 * kM, 100 * kM, 100 * kM, 100 * kM, abClass,
                   bcOneWayBackwards ? "1202 2 1 oneway taxiway_C B\n" : "1202 1 2 twoway taxiway_C B\n");
     return text;
 }
@@ -119,4 +120,48 @@ TEST_CASE("taxi route: without a network along the taxi lines (T-junction joined
     const auto back = planTaxiRoute(f.apt, f.geo, f.at(100, 110), f.at(200, -5));
     REQUIRE(back.ok);
     CHECK(back.lengthM == Approx(10 + 97 + 3 + 100 + 5).margin(1.0));
+}
+
+TEST_CASE("taxi route: aircraft size against taxiway width classes", "[route]")
+{
+    const Fixture f(square(false, 'B')); // taxiway A only class B
+    RouteOptions opt;
+
+    opt.aircraftClass = 'C'; // too wide for A: around over the runway and C
+    auto r = planTaxiRoute(f.apt, f.geo, f.at(0, -10), f.at(110, 100), opt);
+    REQUIRE(r.ok);
+    CHECK(r.sizeChecked);
+    CHECK(r.taxiways == std::vector<std::string>{"09/27", "C"});
+    CHECK(r.narrowTaxiways.empty());
+
+    opt.aircraftClass = 'B'; // fits: the short way
+    r = planTaxiRoute(f.apt, f.geo, f.at(0, -10), f.at(110, 100), opt);
+    REQUIRE(r.ok);
+    CHECK(r.sizeChecked);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+
+    opt.aircraftClass = 'E'; // wider than every taxiway: still a route, the narrow ones listed
+    r = planTaxiRoute(f.apt, f.geo, f.at(0, -10), f.at(110, 100), opt);
+    REQUIRE(r.ok);
+    CHECK_FALSE(r.sizeChecked);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+    CHECK(r.narrowTaxiways == std::vector<std::string>{"A", "B"});
+
+    opt.aircraftClass = 0; // unknown aircraft: no check
+    r = planTaxiRoute(f.apt, f.geo, f.at(0, -10), f.at(110, 100), opt);
+    REQUIRE(r.ok);
+    CHECK(r.sizeChecked);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+}
+
+TEST_CASE("taxi route: size class from the wingspan", "[route]")
+{
+    CHECK(sizeClassForWingspan(0) == 0);
+    CHECK(sizeClassForWingspan(11.0) == 'A');   // C172
+    CHECK(sizeClassForWingspan(15.0) == 'B');
+    CHECK(sizeClassForWingspan(35.8) == 'C');   // A320
+    CHECK(sizeClassForWingspan(36.0) == 'D');
+    CHECK(sizeClassForWingspan(64.8) == 'E');   // B777-300ER
+    CHECK(sizeClassForWingspan(79.8) == 'F');   // A380
+    CHECK(sizeClassForWingspan(90.0) == 'F');
 }

@@ -901,14 +901,19 @@ int main(int argc, char **argv)
             drawFrame(win);
         };
 
+        // Aircraft size from the TCAS wake data (slot 0 = user aircraft)
+        auto &span = ref("sim/cockpit2/tcas/targets/wake/wing_span_m").array;
+        span.assign(64, 0.0);
+        span[0] = 35.8; // A320: class C
+
         // To a runway: 08L (first row of the "Runway" group)
         clickWindow(win, tw, 80, kTaxiRunwayRowY);
         drawFrame(win);
         expect(routePixels(readPixels(win, w, h)) == 0, "no route before 'Plan route'");
         planFromTaxiway();
         screenshot(win, g_work + "/4a_route_runway.ppm");
-        expect(routePixels(readPixels(win, w, h)) > 200 && logged("route to RWY 08L: "),
-               "'Plan route' to runway 08L draws the route");
+        expect(routePixels(readPixels(win, w, h)) > 200 && logged("route to RWY 08L (class C): "),
+               "'Plan route' to runway 08L draws the route (aircraft class C)");
 
         // "Clear route" removes it (and the summary, so the list is back in place)
         clickWindow(win, tw, kTaxiClearRouteX, kTaxiPlanButtonY);
@@ -922,13 +927,17 @@ int main(int argc, char **argv)
         drawFrame(win);
         expect(routePixels(readPixels(win, w, h)) == 0 &&
                    std::any_of(g_log.begin(), g_log.end(),
-                               [](const std::string &l) { return l.find("route to 581: The aircraft is too far") != std::string::npos; }),
+                               [](const std::string &l) { return l.find("route to 581 (class C): The aircraft is too far") != std::string::npos; }),
                "no route when the aircraft is too far from the taxiways");
+        span[0] = 64.8; // B777-300ER: class E; stand 581 is class C
         planFromTaxiway();
+        span[0] = 0.0;
         screenshot(win, g_work + "/4a_taxi_route_planned.ppm");
         const std::size_t routed = routePixels(readPixels(win, w, h));
-        expect(routed > 200 && logged("route to 581: "),
+        expect(routed > 200 && logged("route to 581 (class E): "),
                "'Plan route' to parking 581 draws the route (" + std::to_string(routed) + " pixels)");
+        expect(logged("581 is for aircraft up to class C; this aircraft is class E."),
+               "warning: stand 581 is too small for a class E aircraft");
         press("aptnavng/taxi_route");
         expect(!tw.visible, "taxi_route closes the Taxi Route window");
         drawFrame(win);

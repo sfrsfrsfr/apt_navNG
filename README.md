@@ -92,7 +92,12 @@ the settings window.
   lines (centrelines and parking lead-in lines; line ends within 6 m of another
   line join it). The route is drawn on the map in magenta; the window lists the
   taxiways along it and its length. Not more than 300 m between the aircraft or
-  the destination and the taxiways; the route is not updated as the
+  the destination and the taxiways. Aircraft size: the ICAO class from the
+  wingspan (TCAS wake data `wing_span_m`, slot 0; A < 15 m ... F); taxiways of
+  a smaller width class (`taxiway_X` in the network) are avoided, and if there
+  is no route without them they are used and listed as too narrow; a parking
+  position for a smaller class gives a warning. No check with an unknown
+  wingspan or along taxi lines (no widths). The route is not updated as the
   aircraft moves (plan again), and a new destination clears it.
 - **Settings window**: sections *Map window*, *Transparency* and *Layers*
   open and close; the window height follows the content (top edge fixed, at

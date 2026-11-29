@@ -16,6 +16,7 @@ struct Edge {
     double length;
     double cost;
     int    name;   // index into Graph::names, -1 = none
+    char   width;  // ICAO class 'A'..'F' of the taxiway, 0 = not restricted
 };
 
 // Segment of the graph as drawn (for attaching the start / end point)
@@ -24,6 +25,7 @@ struct Segment {
     bool   oneWay; // only a -> b
     double factor; // cost per metre
     int    name;
+    char   width;
 };
 
 struct Graph {
@@ -38,21 +40,21 @@ struct Graph {
         adj.emplace_back();
         return static_cast<int>(nodes.size()) - 1;
     }
-    void link(int a, int b, double factor, int name)
+    void link(int a, int b, double factor, int name, char width = 0)
     {
         const double len = length(nodes[static_cast<std::size_t>(b)] - nodes[static_cast<std::size_t>(a)]);
-        adj[static_cast<std::size_t>(a)].push_back({b, len, len * factor, name});
+        adj[static_cast<std::size_t>(a)].push_back({b, len, len * factor, name, width});
     }
-    void addSegment(int a, int b, bool oneWay, double factor, int name)
+    void addSegment(int a, int b, bool oneWay, double factor, int name, char width = 0)
     {
         if (a == b) {
             return;
         }
-        link(a, b, factor, name);
+        link(a, b, factor, name, width);
         if (!oneWay) {
-            link(b, a, factor, name);
+            link(b, a, factor, name, width);
         }
-        segments.push_back({a, b, oneWay, factor, name});
+        segments.push_back({a, b, oneWay, factor, name, width});
     }
     int nameIndex(const std::string &n)
     {
@@ -92,8 +94,9 @@ Graph networkGraph(const aptdat::Airport &apt, const MapGeometry &g, const Route
         if (a == index.end() || b == index.end()) {
             continue;
         }
+        const char width = !e.isRunway && e.widthClass >= 'A' && e.widthClass <= 'F' ? e.widthClass : 0;
         graph.addSegment(a->second, b->second, e.oneWay, e.isRunway ? opt.runwayCostFactor : 1.0,
-                         graph.nameIndex(e.name));
+                         graph.nameIndex(e.name), width);
     }
     return graph;
 }
@@ -229,10 +232,12 @@ Graph linesGraph(const MapGeometry &g, const RouteOptions &opt)
     return graph;
 }
 
-// Connects point p to the nearest segment: a new node on it (split), and a
-// node at p linked to it. Returns the node at p, -1 if farther than maxM.
-// `segmentOut` receives the segment index (for start and end on one segment).
-int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, double &tOut)
+// Connects point p to the nearest segment: a node at p linked to the
+// segment's end node if the nearest point is (within 0.5 m) one of them - a
+// junction, so all its taxiways are open - else to a new node splitting the
+// segment. Returns the node at p, -1 if farther than maxM. `segmentOut`, `tOut`
+// and `onOut` (the node on the graph) for start and end on one segment.
+int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, double &tOut, int &onOut)
 {
     double best = maxM;
     int bestSeg = -1;
@@ -254,13 +259,22 @@ int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, dou
     }
     const Segment seg = graph.segments[static_cast<std::size_t>(bestSeg)]; // copy: addNode may reallocate
     const Vec2 a = graph.nodes[static_cast<std::size_t>(seg.a)], b = graph.nodes[static_cast<std::size_t>(seg.b)];
-    const int on = graph.addNode(a + (b - a) * static_cast<float>(bestT));
-    graph.link(seg.a, on, seg.factor, seg.name);
-    graph.link(on, seg.b, seg.factor, seg.name);
-    if (!seg.oneWay) {
-        graph.link(on, seg.a, seg.factor, seg.name);
-        graph.link(seg.b, on, seg.factor, seg.name);
+    const double segLen = length(b - a);
+    int on;
+    if (bestT * segLen < 0.5) {
+        on = seg.a;
+    } else if ((1.0 - bestT) * segLen < 0.5) {
+        on = seg.b;
+    } else {
+        on = graph.addNode(a + (b - a) * static_cast<float>(bestT));
+        graph.link(seg.a, on, seg.factor, seg.name, seg.width);
+        graph.link(on, seg.b, seg.factor, seg.name, seg.width);
+        if (!seg.oneWay) {
+            graph.link(on, seg.a, seg.factor, seg.name, seg.width);
+            graph.link(seg.b, on, seg.factor, seg.name, seg.width);
+        }
     }
+    onOut = on;
     const int at = graph.addNode(p);
     if (isStart) {
         graph.link(at, on, 1.0, -1);
@@ -272,10 +286,25 @@ int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, dou
 
 } // namespace
 
+char sizeClassForWingspan(double m)
+{
+    if (!(m > 0.0)) {
+        return 0;
+    }
+    constexpr double limits[] = {15.0, 24.0, 36.0, 52.0, 65.0};
+    for (int i = 0; i < 5; ++i) {
+        if (m < limits[i]) {
+            return static_cast<char>('A' + i);
+        }
+    }
+    return 'F';
+}
+
 TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
                         const RouteOptions &opt)
 {
     TaxiRoute route;
+    route.aircraftClass = opt.aircraftClass;
     Graph graph;
     if (!airport.taxiEdges.empty()) {
         graph = networkGraph(airport, geometry, opt);
@@ -290,64 +319,77 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
         return route;
     }
 
-    const std::size_t baseNodes = graph.nodes.size();
-    int startSeg, endSeg;
+    int startSeg, endSeg, startOn, endOn;
     double startT, endT;
-    const int start = attach(graph, from, opt.maxAttachM, true, startSeg, startT);
+    const int start = attach(graph, from, opt.maxAttachM, true, startSeg, startT, startOn);
     if (start < 0) {
         route.error = "The aircraft is too far from the taxiways.";
         return route;
     }
-    const int end = attach(graph, to, opt.maxAttachM, false, endSeg, endT);
+    const int end = attach(graph, to, opt.maxAttachM, false, endSeg, endT, endOn);
     if (end < 0) {
         route.error = "The destination is too far from the taxiways.";
         return route;
     }
-    if (startSeg == endSeg) {
+    if (startSeg == endSeg && startOn != endOn) {
         // Both on one segment: also straight along it (if its direction allows)
         const Segment &seg = graph.segments[static_cast<std::size_t>(startSeg)];
-        const int startOn = static_cast<int>(baseNodes);  // node on the segment added by attach(start)
-        const int endOn = static_cast<int>(baseNodes) + 2;
         if (!seg.oneWay || startT <= endT) {
-            graph.link(startOn, endOn, seg.factor, seg.name);
+            graph.link(startOn, endOn, seg.factor, seg.name, seg.width);
         }
         if (!seg.oneWay || endT <= startT) {
-            graph.link(endOn, startOn, seg.factor, seg.name);
+            graph.link(endOn, startOn, seg.factor, seg.name, seg.width);
         }
     }
 
-    // Dijkstra
+    // Dijkstra; with `limit` taxiways narrower than that class are closed
     const auto n = graph.nodes.size();
-    std::vector<double> dist(n, std::numeric_limits<double>::infinity());
-    std::vector<int> prev(n, -1), prevName(n, -1);
-    std::vector<double> prevLen(n, 0.0);
-    using Item = std::pair<double, int>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
-    dist[static_cast<std::size_t>(start)] = 0.0;
-    queue.push({0.0, start});
-    while (!queue.empty()) {
-        const auto [d, u] = queue.top();
-        queue.pop();
-        if (d > dist[static_cast<std::size_t>(u)]) {
-            continue;
-        }
-        if (u == end) {
-            break;
-        }
-        for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
-            const double nd = d + e.cost;
-            if (nd < dist[static_cast<std::size_t>(e.to)]) {
-                dist[static_cast<std::size_t>(e.to)] = nd;
-                prev[static_cast<std::size_t>(e.to)] = u;
-                prevName[static_cast<std::size_t>(e.to)] = e.name;
-                prevLen[static_cast<std::size_t>(e.to)] = e.length;
-                queue.push({nd, e.to});
+    std::vector<double> dist;
+    std::vector<int> prev;
+    std::vector<const Edge *> via; // edge used to reach each node
+    auto search = [&](char limit) {
+        dist.assign(n, std::numeric_limits<double>::infinity());
+        prev.assign(n, -1);
+        via.assign(n, nullptr);
+        using Item = std::pair<double, int>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+        dist[static_cast<std::size_t>(start)] = 0.0;
+        queue.push({0.0, start});
+        while (!queue.empty()) {
+            const auto [d, u] = queue.top();
+            queue.pop();
+            if (d > dist[static_cast<std::size_t>(u)]) {
+                continue;
+            }
+            if (u == end) {
+                return true;
+            }
+            for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
+                if (limit && e.width && e.width < limit) {
+                    continue; // too narrow for the aircraft
+                }
+                const double nd = d + e.cost;
+                if (nd < dist[static_cast<std::size_t>(e.to)]) {
+                    dist[static_cast<std::size_t>(e.to)] = nd;
+                    prev[static_cast<std::size_t>(e.to)] = u;
+                    via[static_cast<std::size_t>(e.to)] = &e;
+                    queue.push({nd, e.to});
+                }
             }
         }
+        return std::isfinite(dist[static_cast<std::size_t>(end)]);
+    };
+    const char limit = route.source == TaxiRoute::Source::Network ? opt.aircraftClass : 0;
+    route.sizeChecked = true;
+    if (!search(limit)) {
+        if (!limit || !search(0)) {
+            route.error = "No connection along the taxiways to the destination.";
+            return route;
+        }
+        route.sizeChecked = false; // only possible over taxiways too narrow for the aircraft
     }
-    if (!std::isfinite(dist[static_cast<std::size_t>(end)])) {
-        route.error = "No connection along the taxiways to the destination.";
-        return route;
+    if (route.source == TaxiRoute::Source::Lines) {
+        route.sizeChecked = opt.aircraftClass == 0; // the lines carry no width classes
     }
 
     std::vector<int> path;
@@ -355,17 +397,29 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
         path.push_back(v);
     }
     std::reverse(path.begin(), path.end());
+    auto addName = [&](std::vector<std::string> &list, const std::string &name) {
+        if (list.empty() || list.back() != name) {
+            list.push_back(name);
+        }
+    };
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto v = static_cast<std::size_t>(path[i]);
         route.points.push_back(graph.nodes[v]);
-        if (i > 0) {
-            route.lengthM += prevLen[v];
-            // Named edges only if really taxied along (attaching at a junction
-            // leaves zero-length pieces of the neighbouring taxiway)
-            const int name = prevLen[v] >= 1.0 ? prevName[v] : -1;
-            if (name >= 0 && (route.taxiways.empty() || route.taxiways.back() != graph.names[static_cast<std::size_t>(name)])) {
-                route.taxiways.push_back(graph.names[static_cast<std::size_t>(name)]);
-            }
+        if (i == 0) {
+            continue;
+        }
+        const Edge &e = *via[v];
+        route.lengthM += e.length;
+        // Named edges only if really taxied along (attaching at a junction
+        // leaves zero-length pieces of the neighbouring taxiway)
+        if (e.name < 0 || e.length < 1.0) {
+            continue;
+        }
+        const std::string &name = graph.names[static_cast<std::size_t>(e.name)];
+        addName(route.taxiways, name);
+        if (opt.aircraftClass && e.width && e.width < opt.aircraftClass &&
+            std::find(route.narrowTaxiways.begin(), route.narrowTaxiways.end(), name) == route.narrowTaxiways.end()) {
+            route.narrowTaxiways.push_back(name);
         }
     }
     route.ok = true;

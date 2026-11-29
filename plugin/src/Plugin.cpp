@@ -82,6 +82,7 @@ Plugin::Plugin()
     lonRef_ = XPLMFindDataRef("sim/flightmodel/position/longitude");
     headingRef_ = XPLMFindDataRef("sim/flightmodel/position/true_psi");
     onGroundRef_ = XPLMFindDataRef("sim/flightmodel/failures/onground_any");
+    wingSpanRef_ = XPLMFindDataRef("sim/cockpit2/tcas/targets/wake/wing_span_m");
     traffic_ = std::make_unique<Traffic>();
 
     // Windows
@@ -421,11 +422,33 @@ aptmap::TaxiRoute Plugin::planRoute(Destination destination)
         route.error = "No airport, aircraft position or destination.";
         return route;
     }
+    // Aircraft size class from its wingspan (TCAS wake data, slot 0 = user aircraft)
+    aptmap::RouteOptions options;
+    float span = 0.0f;
+    if (wingSpanRef_ && XPLMGetDatavf(wingSpanRef_, &span, 0, 1) == 1) {
+        options.aircraftClass = aptmap::sizeClassForWingspan(span);
+    }
     const auto from = geometry_.projection.toLocal(aircraft->position);
-    route = aptmap::planTaxiRoute(*airport_, geometry_, from, destination.position(geometry_));
+    route = aptmap::planTaxiRoute(*airport_, geometry_, from, destination.position(geometry_), options);
+    // A parking position for smaller aircraft (its 1301 size class)
+    if (route.ok && options.aircraftClass && destination.kind == Destination::Kind::Parking) {
+        const char stand = geometry_.startups[static_cast<std::size_t>(destination.index)].widthClass;
+        if (stand >= 'A' && stand <= 'F' && stand < options.aircraftClass) {
+            route.warnings.push_back(destination.name(geometry_) + " is for aircraft up to class " + stand +
+                                     "; this aircraft is class " + options.aircraftClass + ".");
+        }
+    }
     map_->setRoute(route.ok ? route.points : std::vector<aptmap::Vec2>{});
-    log::write(airportIdent_ + ": route to " + destination.name(geometry_) + ": " +
-               (route.ok ? std::to_string(static_cast<int>(route.lengthM)) + " m" : route.error));
+    const std::string cls = options.aircraftClass ? std::string(" (class ") + options.aircraftClass + ")" : "";
+    std::string notes;
+    if (!route.narrowTaxiways.empty()) {
+        notes += "; " + std::to_string(route.narrowTaxiways.size()) + " taxiways too narrow";
+    }
+    for (const auto &w : route.warnings) {
+        notes += "; " + w;
+    }
+    log::write(airportIdent_ + ": route to " + destination.name(geometry_) + cls + ": " +
+               (route.ok ? std::to_string(static_cast<int>(route.lengthM)) + " m" + notes : route.error));
     return route;
 }
 

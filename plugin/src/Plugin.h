@@ -99,6 +99,7 @@ private:
 
     XPLMFlightLoopID loop_ = nullptr;
     XPLMDataRef      latRef_ = nullptr, lonRef_ = nullptr, headingRef_ = nullptr, onGroundRef_ = nullptr;
+    XPLMDataRef      wingSpanRef_ = nullptr; // float[64] TCAS wake data, slot 0 = user aircraft
 };
 
 } // namespace aptnav
