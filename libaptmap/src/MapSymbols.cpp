@@ -1,6 +1,7 @@
 #include "aptmap/MapSymbols.h"
 
 #include <algorithm>
+#include <cstdio>
 
 namespace aptmap {
 
@@ -52,6 +53,71 @@ int parkingAt(std::span<const StartupShape> startups, const Camera &camera, Vec2
         }
     }
     return best;
+}
+
+namespace {
+constexpr double kClassSpans[] = {15.0, 24.0, 36.0, 52.0, 65.0, 80.0}; // upper limits A..F
+}
+
+char sizeClassForWingspan(double m)
+{
+    if (!(m > 0.0)) {
+        return 0;
+    }
+    for (int i = 0; i < 5; ++i) {
+        if (m < kClassSpans[i]) {
+            return static_cast<char>('A' + i);
+        }
+    }
+    return 'F';
+}
+
+double maxWingspanForClass(char c)
+{
+    return c >= 'A' && c <= 'F' ? kClassSpans[c - 'A'] : 0.0;
+}
+
+int taxiEdgeAt(std::span<const TaxiEdgeShape> edges, const Camera &camera, Vec2 viewportSize, Vec2 point)
+{
+    if (point.x < 0 || point.y < 0 || point.x >= viewportSize.x || point.y >= viewportSize.y) {
+        return -1;
+    }
+    float best = 6.0f;
+    int index = -1;
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        const Vec2 a = camera.toScreen(edges[i].a, viewportSize), b = camera.toScreen(edges[i].b, viewportSize);
+        const Vec2 ab = b - a;
+        const float len2 = ab.x * ab.x + ab.y * ab.y;
+        const float t = len2 > 0.0f ? std::clamp(((point.x - a.x) * ab.x + (point.y - a.y) * ab.y) / len2, 0.0f, 1.0f)
+                                    : 0.0f;
+        const float d = length(point - (a + ab * t));
+        if (d <= best) {
+            best = d;
+            index = static_cast<int>(i);
+        }
+    }
+    return index;
+}
+
+std::string taxiEdgeLabel(const TaxiEdgeShape &e)
+{
+    std::string text;
+    if (e.isRunway) {
+        text = "Runway" + (e.name.empty() ? std::string() : " " + e.name);
+    } else {
+        text = e.name.empty() ? "Taxiway (unnamed)" : e.name;
+        if (const double span = maxWingspanForClass(e.widthClass); span > 0.0) {
+            char line[64];
+            std::snprintf(line, sizeof line, "\n%c (%.0f m)", e.widthClass, span);
+            text += line;
+        } else {
+            text += "\nNo width class";
+        }
+    }
+    if (e.oneWay) {
+        text += "\none-way";
+    }
+    return text;
 }
 
 const char *parkingUseName(ParkingUse use)

@@ -134,3 +134,33 @@ TEST_CASE("parking: grouped GA, Airline, Cargo, Mil, Other, each in natural orde
     CHECK(std::string(parkingUseName(ParkingUse::Military)) == "Mil");
     CHECK(parkingName(s[4]) == "Hangar");
 }
+
+TEST_CASE("hover: taxi network segments, hit test and label", "[hover]")
+{
+    Camera cam; // 1 m/px, north up, centre (0, 0)
+    const Vec2 vp{400, 300};
+    std::vector<TaxiEdgeShape> edges(2);
+    edges[0].a = {-100, 0};
+    edges[0].b = {100, 0};
+    edges[0].name = "A3";
+    edges[0].widthClass = 'C';
+    edges[1].a = {0, -100}; // crossing at the centre
+    edges[1].b = {0, -40};
+    edges[1].isRunway = true;
+    edges[1].name = "08L/26R";
+    CHECK(taxiEdgeAt(edges, cam, vp, {250, 154}) == 0);   // 4 px off segment 0
+    CHECK(taxiEdgeAt(edges, cam, vp, {250, 157}) == -1);  // 7 px off: too far
+    CHECK(taxiEdgeAt(edges, cam, vp, {201, 220}) == 1);   // on segment 1 (y down = south)
+    CHECK(taxiEdgeAt(edges, cam, vp, {-1, 150}) == -1);   // outside the viewport
+
+    CHECK(taxiEdgeLabel(edges[0]) == "A3\nC (36 m)");
+    CHECK(taxiEdgeLabel(edges[1]) == "Runway 08L/26R");
+    edges[0].widthClass = 0;
+    edges[0].oneWay = true;
+    edges[0].name.clear();
+    CHECK(taxiEdgeLabel(edges[0]) == "Taxiway (unnamed)\nNo width class\none-way");
+
+    CHECK(maxWingspanForClass('A') == 15.0);
+    CHECK(maxWingspanForClass('F') == 80.0);
+    CHECK(maxWingspanForClass(0) == 0.0);
+}

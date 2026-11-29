@@ -7,6 +7,7 @@
 // parking lead-in lines).
 
 #include "aptmap/MapGeometry.h"
+#include "aptmap/MapSymbols.h" // sizeClassForWingspan
 
 #include "aptdat/Airport.h"
 
@@ -47,10 +48,6 @@ struct RouteOptions {
 
 // Plans a route from `from` to `to` (local metres of `geometry`). Uses the taxi
 // network if the airport has one, else the guide lines in `geometry`.
-// ICAO aerodrome reference code letter for a wingspan (m): A < 15, B < 24,
-// C < 36, D < 52, E < 65, else F; 0 for an unknown (<= 0) span.
-char sizeClassForWingspan(double wingspanM);
-
 TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
                         const RouteOptions &options = {});
 

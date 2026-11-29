@@ -92,6 +92,8 @@ private:
     std::string                    hoverText_;
     std::string                    sourceFile_;          // apt.dat the airport came from (shown on the map)
     int                            hoverParking_ = -1;   // parking position under the mouse this frame
+    int                            hoverEdge_ = -1;      // else taxi network segment under the mouse
+    aptmap::Vec2                   hoverPoint_{};        // mouse position in the map (px)
     aptmap::HoverDelay             hover_{1.0};          // its label shows after resting 1 s
 };
 

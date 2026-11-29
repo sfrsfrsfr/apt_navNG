@@ -341,7 +341,7 @@ struct Builder {
             if (a == nodes.end() || b == nodes.end()) {
                 continue;
             }
-            TaxiEdgeShape s{a->second, b->second, e.isRunway, !e.activeZones.empty(), e.name};
+            TaxiEdgeShape s{a->second, b->second, e.isRunway, !e.activeZones.empty(), e.name, e.widthClass, e.oneWay};
             g.bounds.add(s.a);
             g.bounds.add(s.b);
             g.taxiEdges.push_back(std::move(s));

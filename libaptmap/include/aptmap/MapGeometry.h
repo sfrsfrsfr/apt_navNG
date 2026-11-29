@@ -101,6 +101,8 @@ struct TaxiEdgeShape {
     bool        isRunway = false;
     bool        inActiveZone = false;
     std::string name;
+    char        widthClass = 0;  // ICAO class 'A'..'F' ("taxiway_X"), 0 = not given
+    bool        oneWay = false;  // only from a to b
 };
 
 // Operation type of a parking position (apt.dat row 1301).

@@ -286,20 +286,6 @@ int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, dou
 
 } // namespace
 
-char sizeClassForWingspan(double m)
-{
-    if (!(m > 0.0)) {
-        return 0;
-    }
-    constexpr double limits[] = {15.0, 24.0, 36.0, 52.0, 65.0};
-    for (int i = 0; i < 5; ++i) {
-        if (m < limits[i]) {
-            return static_cast<char>('A' + i);
-        }
-    }
-    return 'F';
-}
-
 TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
                         const RouteOptions &opt)
 {

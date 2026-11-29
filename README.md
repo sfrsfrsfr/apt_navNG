@@ -177,7 +177,9 @@ in the background (the shown airport is reopened from it) and remembered for the
 
 Search by ICAO or name in the side panel; Enter opens the airport whose ident or ICAO code
 matches exactly. Mouse: drag to pan, wheel to zoom, right-drag to rotate;
-resting on a parking position for 1 s shows its label (as in the plugin).
+resting on a parking position for 1 s shows its label (as in the plugin); with the taxi network
+shown, resting on one of its segments shows its name and the largest wingspan its width class
+allows (e.g. "C (36 m)"; runway segments: the runway; "one-way" if so).
 Layer "Edge lights" (viewer only, not in the plugin): taxiway edge lights as blue (apt.dat light
 code 102) or red (106) dots every 30 m along the lit lines and pavement edges, finer than 4 m/px. The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;

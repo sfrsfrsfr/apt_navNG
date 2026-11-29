@@ -455,8 +455,17 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
                          style_.labelBackground, pad * 0.5f);
         dl.AddText(p, style_.runwayLabelText, sourceFile_.c_str());
     }
-    // Parking label after the mouse rests on a parking position for 1 s
-    if (hover_.update(hoverParking_ >= 0 ? hoverParking_ + 1 : 0, ImGui::GetTime())) {
+    // Label after the mouse rests on a parking position (or else a taxi
+    // network segment) for 1 s
+    constexpr int kEdgeIds = 0x1000000;
+    const int hoverId = hoverParking_ >= 0 ? hoverParking_ + 1 : hoverEdge_ >= 0 ? kEdgeIds + hoverEdge_ : 0;
+    const bool showHover = hover_.update(hoverId, ImGui::GetTime());
+    if (showHover && hoverEdge_ >= 0) {
+        const auto &e = geometry_.taxiEdges[static_cast<std::size_t>(hoverEdge_)];
+        aptmap::drawHoverLabel(dl, aptmap::taxiEdgeLabel(e), {origin.x + hoverPoint_.x, origin.y + hoverPoint_.y}, 8.0f,
+                               {style_.runwayLabelText, style_.labelBackground, style_.taxiEdge}, origin, size);
+    }
+    if (showHover && hoverParking_ >= 0) {
         const auto &s = geometry_.startups[static_cast<std::size_t>(hoverParking_)];
         const aptmap::Vec2 at = camera_.toScreen(s.pos, toVec(size));
         const ImU32 colour = aptmap::parkingColour(style_, s.use);
@@ -481,6 +490,7 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
 
     hoverText_.clear();
     hoverParking_ = -1;
+    hoverEdge_ = -1;
     if (inside && !io.WantCaptureMouse) {
         if (io.MouseWheel != 0.0f) {
             camera_.zoomAt(mouse, std::pow(1.25, io.MouseWheel), vsize);
@@ -497,8 +507,14 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
         char buf[64];
         std::snprintf(buf, sizeof buf, "%.5f %.5f", geo.lat, geo.lon);
         hoverText_ = buf;
-        if (layers_.startups && !ImGui::IsAnyMouseDown()) {
-            hoverParking_ = aptmap::parkingAt(geometry_.startups, camera_, vsize, mouse);
+        if (!ImGui::IsAnyMouseDown()) {
+            if (layers_.startups) {
+                hoverParking_ = aptmap::parkingAt(geometry_.startups, camera_, vsize, mouse);
+            }
+            if (hoverParking_ < 0 && layers_.taxiNetwork) {
+                hoverEdge_ = aptmap::taxiEdgeAt(geometry_.taxiEdges, camera_, vsize, mouse);
+            }
+            hoverPoint_ = mouse;
         }
     }
 

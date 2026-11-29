@@ -48,6 +48,20 @@ int parkingAt(std::span<const StartupShape> startups, const Camera &camera, Vec2
 // "Gate 31\nB, Airline".
 std::string parkingLabel(const StartupShape &startup);
 
+// ICAO aerodrome reference code letter for a wingspan (m): A < 15, B < 24,
+// C < 36, D < 52, E < 65, else F; 0 for an unknown (<= 0) span.
+char sizeClassForWingspan(double wingspanM);
+// Largest wingspan (m) of a class: A 15, B 24, C 36, D 52, E 65, F 80; 0 if none.
+double maxWingspanForClass(char sizeClass);
+
+// Index of the taxi network segment within 6 px of `point` (viewport
+// pixels), the nearest if several; -1 if none.
+int taxiEdgeAt(std::span<const TaxiEdgeShape> edges, const Camera &camera, Vec2 viewportSize, Vec2 point);
+// Hover label of a taxi network segment: its name ("Runway 08L/26R" for
+// runway segments), then the width class with the largest wingspan:
+// "A3\nC (36 m)", plus "one-way" if so.
+std::string taxiEdgeLabel(const TaxiEdgeShape &edge);
+
 // Short name of an operation type: "GA", "Airline", "Cargo", "Mil"; "Other" for Unknown.
 const char *parkingUseName(ParkingUse use);
 

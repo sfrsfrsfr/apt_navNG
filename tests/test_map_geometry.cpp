@@ -240,6 +240,9 @@ TEST_CASE("geometry: taxi network and taxiway labels", "[map]")
     CHECK(g.taxiEdges[0].inActiveZone);
     CHECK_FALSE(g.taxiEdges[1].inActiveZone);
     CHECK(g.taxiEdges[4].isRunway);
+    CHECK(g.taxiEdges[0].widthClass == 0);   // "taxiway": no class
+    CHECK(g.taxiEdges[3].widthClass == 'B'); // "taxiway_B"
+    CHECK_FALSE(g.taxiEdges[3].oneWay);
 
     std::vector<std::string> names;
     for (const auto &l : g.taxiwayLabels) {
