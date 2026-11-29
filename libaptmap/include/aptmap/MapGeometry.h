@@ -21,7 +21,7 @@ enum class SurfaceClass { Hard, Soft, Water, Transparent };
 SurfaceClass classifySurface(int surfaceCode);
 
 // Painted line categories (apt.dat line type codes collapsed for a map).
-enum class LineClass { Centreline, Edge, RunwayHold, OtherHold, White, Other };
+enum class LineClass { Centreline, Edge, RunwayHold, OtherHold, White, Red, Orange, Blue, Green, Other };
 LineClass classifyLine(int lineType);
 // Taxiway markings: yellow (1-14, 19, black-bordered 51-64) and coloured
 // (red, orange, blue, green: 30-42, 80-92); the rest (roads 20-25 / 70-75,

@@ -30,6 +30,10 @@ MapStyle MapStyle::dark()
     s.otherHold = IM_COL32(245, 140, 40, 255);
     s.white = IM_COL32(220, 220, 220, 200);
     s.otherLine = IM_COL32(200, 170, 40, 160);
+    s.lineRed = IM_COL32(225, 50, 45, 230);
+    s.lineOrange = IM_COL32(245, 150, 40, 230);
+    s.lineBlue = IM_COL32(60, 130, 255, 230);
+    s.lineGreen = IM_COL32(60, 200, 90, 230);
     s.taxiEdge = IM_COL32(80, 200, 255, 200);
     s.taxiEdgeRunway = IM_COL32(255, 255, 255, 120);
     s.taxiEdgeActive = IM_COL32(255, 80, 80, 220);
@@ -169,6 +173,10 @@ ImU32 lineColour(LineClass c, const MapStyle &st)
     case LineClass::RunwayHold: return st.runwayHold;
     case LineClass::OtherHold:  return st.otherHold;
     case LineClass::White:      return st.white;
+    case LineClass::Red:        return st.lineRed;
+    case LineClass::Orange:     return st.lineOrange;
+    case LineClass::Blue:       return st.lineBlue;
+    case LineClass::Green:      return st.lineGreen;
     case LineClass::Other:      break;
     }
     return st.otherLine;

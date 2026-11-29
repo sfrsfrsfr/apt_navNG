@@ -70,6 +70,12 @@ TEST_CASE("classification of surfaces and line types", "[map]")
     CHECK(classifyLine(6) == LineClass::OtherHold);
     CHECK(classifyLine(22) == LineClass::White);
     CHECK(classifyLine(2) == LineClass::Other);
+    CHECK(classifyLine(30) == LineClass::Red);
+    CHECK(classifyLine(82) == LineClass::Red);
+    CHECK(classifyLine(40) == LineClass::Orange);
+    CHECK(classifyLine(91) == LineClass::Blue);
+    CHECK(classifyLine(42) == LineClass::Green);
+    CHECK(classifyLine(99) == LineClass::Other);
 
     CHECK(lineWidthMetres(1) == Approx(0.19f));
     CHECK(lineWidthMetres(51) == Approx(0.19f)); // border not counted

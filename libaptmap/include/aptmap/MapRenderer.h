@@ -21,6 +21,7 @@ struct MapStyle {
     ImU32 hard, soft, water, transparentOutline;
     ImU32 runway, runwaySoft, runwayWater, runwayMarking;
     ImU32 centreline, edge, runwayHold, otherHold, white, otherLine;
+    ImU32 lineRed, lineOrange, lineBlue, lineGreen;  // coloured painted lines (apt.dat 30-42, 80-92)
     ImU32 taxiEdge, taxiEdgeRunway, taxiEdgeActive;
     ImU32 edgeLightBlue, edgeLightRed;               // taxiway edge lights
     ImU32 startup;                                   // parking positions without operation type

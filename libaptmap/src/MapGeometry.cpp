@@ -44,6 +44,14 @@ LineClass classifyLine(int t)
     case 5:  case 55:            // other hold position
     case 6:  case 56:            // ILS hold position
         return LineClass::OtherHold;
+    case 30: case 31: case 32: case 80: case 81: case 82: // red (solid, dashed, wide)
+        return LineClass::Red;
+    case 40: case 90:
+        return LineClass::Orange;
+    case 41: case 91:
+        return LineClass::Blue;
+    case 42: case 92:
+        return LineClass::Green;
     default:
         if ((t >= 20 && t <= 27) || (t >= 70 && t <= 79)) {
             return LineClass::White; // roadway / white markings
