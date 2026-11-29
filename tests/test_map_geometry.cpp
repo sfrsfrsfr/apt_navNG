@@ -598,6 +598,12 @@ TEST_CASE("geometry: simplified lines for drawing zoomed out", "[map]")
         }
     }
 
+    // A line doubling back: the turn point lies on the extension of the chord
+    // (distance 0 to the infinite line) but 50 m from the chord segment: kept
+    const std::vector<Vec2> back{{0, 0}, {50, 0}, {100, 0}, {75, 0}, {50, 0}};
+    const auto b = simplifyPolyline(back, 0.5f);
+    CHECK(std::find_if(b.begin(), b.end(), [](Vec2 p) { return p.x == 100.0f; }) != b.end());
+
     // Level choice: the coarsest within half a pixel
     LineShape line;
     line.points = arc;

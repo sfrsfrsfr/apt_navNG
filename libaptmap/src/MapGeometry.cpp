@@ -173,13 +173,17 @@ std::vector<Vec2> simplifyPolyline(const std::vector<Vec2> &p, float tol)
         const auto [a, b] = stack.back();
         stack.pop_back();
         const Vec2 d = p[b] - p[a];
-        const float len = length(d);
+        const float len2 = d.x * d.x + d.y * d.y;
         float best = tol;
         std::size_t bi = 0;
         for (std::size_t k = a + 1; k < b; ++k) {
+            // Distance to the chord as a segment, not as an infinite line: a point
+            // whose perpendicular foot falls beyond an end (a line doubling back)
+            // is measured to that end, so it is not dropped as "on the line".
+            // Coinciding ends (closed rings): distance to point a.
             const Vec2 v = p[k] - p[a];
-            // Distance to the chord (to point a if the ends coincide, e.g. closed rings)
-            const float dist = len > 1e-6f ? std::abs(v.x * d.y - v.y * d.x) / len : length(v);
+            const float t = len2 > 1e-12f ? std::clamp((v.x * d.x + v.y * d.y) / len2, 0.0f, 1.0f) : 0.0f;
+            const float dist = length(v - d * t);
             if (dist > best) {
                 best = dist;
                 bi = k;
