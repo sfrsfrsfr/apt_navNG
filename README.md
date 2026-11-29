@@ -188,8 +188,9 @@ shown, resting on one of its segments shows its name and the largest wingspan it
 allows (e.g. "C (36 m)"; runway segments: the runway; "one-way" if so). One-way segments carry
 an arrowhead in the middle pointing the allowed way (also in the plugin's "Taxi network" layer).
 Painted lines are two layers: "Taxi lines" (taxiway markings: apt.dat line types 1-14, 19,
-51-64) and "Other lines" (roads, red / orange / blue / green lines; viewer only, the plugin never
-draws them and offers only "Taxi lines"; older plugin settings "layer_lines" are read as it).
+51-64, and the red / orange / blue / green lines 30-42, 80-92) and "Other lines" (road markings
+20-25, 70-75 and unknown types; viewer only, the plugin never draws them and offers only "Taxi
+lines"; older plugin settings "layer_lines" are read as it).
 Layer "Edge lights" (viewer only, not in the plugin): taxiway edge lights as blue (apt.dat light
 code 102) or red (106) dots every 30 m along the lit lines and pavement edges, finer than 4 m/px. The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;

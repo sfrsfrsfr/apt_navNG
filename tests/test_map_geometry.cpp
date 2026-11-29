@@ -199,11 +199,17 @@ TEST_CASE("geometry: taxi lines and other lines are separate", "[map]")
     CHECK(isTaxiLine(19));
     CHECK(isTaxiLine(51));
     CHECK(isTaxiLine(64));
+    CHECK(isTaxiLine(30));       // red line
+    CHECK(isTaxiLine(40));       // orange
+    CHECK(isTaxiLine(41));       // blue
+    CHECK(isTaxiLine(42));       // green
+    CHECK(isTaxiLine(80));       // red, black-bordered
+    CHECK(isTaxiLine(92));       // green, black-bordered
     CHECK_FALSE(isTaxiLine(20)); // road edge
-    CHECK_FALSE(isTaxiLine(30)); // red line
-    CHECK_FALSE(isTaxiLine(42)); // green line
+    CHECK_FALSE(isTaxiLine(25));
     CHECK_FALSE(isTaxiLine(70));
-    CHECK_FALSE(isTaxiLine(92));
+    CHECK_FALSE(isTaxiLine(75));
+    CHECK_FALSE(isTaxiLine(99)); // unknown
 
     char text[1024];
     std::snprintf(text, sizeof text,

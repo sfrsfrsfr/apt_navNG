@@ -54,7 +54,8 @@ LineClass classifyLine(int t)
 
 bool isTaxiLine(int t)
 {
-    return (t >= 1 && t <= 14) || t == 19 || (t >= 51 && t <= 64);
+    return (t >= 1 && t <= 14) || t == 19 || (t >= 51 && t <= 64) || // yellow taxiway markings
+           (t >= 30 && t <= 42) || (t >= 80 && t <= 92);             // red, orange, blue, green lines
 }
 
 bool isGuideLine(int t)

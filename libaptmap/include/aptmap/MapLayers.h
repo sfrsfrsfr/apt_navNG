@@ -9,8 +9,8 @@ struct MapLayers {
     bool boundary = true;
     bool pavements = true;
     bool runways = true;
-    bool taxiLines = true;      // taxiway markings (isTaxiLine)
-    bool otherLines = true;     // road and other painted lines
+    bool taxiLines = true;      // taxiway and coloured markings (isTaxiLine)
+    bool otherLines = true;     // road and unknown painted lines
     bool edgeLights = true;     // taxiway edge lights (dots, finer than 4 m/px)
     bool taxiNetwork = false;
     bool runwayLabels = true;
