@@ -567,6 +567,8 @@ int main(int argc, char **argv)
     auto stop = reinterpret_cast<VoidFn>(dlsym(lib, "XPluginStop"));
     auto enable = reinterpret_cast<EnableFn>(dlsym(lib, "XPluginEnable"));
     auto disable = reinterpret_cast<VoidFn>(dlsym(lib, "XPluginDisable"));
+    using MessageFn = void (*)(XPLMPluginID, int, void *);
+    auto receiveMessage = reinterpret_cast<MessageFn>(dlsym(lib, "XPluginReceiveMessage"));
 
     char name[256] = {}, sig[256] = {}, desc[256] = {};
     const int started = start(name, sig, desc);
@@ -1043,6 +1045,40 @@ int main(int argc, char **argv)
     expect(mapWindow()->r - mapWindow()->l == normalW && mapWindow()->t - mapWindow()->b == normalH &&
                !g_menuItems[1].checked,
            "auto show (default size: normal) opens the normal map, although it was enlarged when it closed");
+
+    {
+        // Relocation in the sim (new airport, same aircraft): the Taxi Route
+        // window lists the new airport and "Plan route" works there
+        Window &tw = *g_windows[2];
+        ref("sim/flightmodel/position/latitude").value = 48.6898;  // EDDS
+        ref("sim/flightmodel/position/longitude").value = 9.2220;
+        ref("sim/flightmodel/failures/onground_any").value = 1;
+        receiveMessage(XPLM_PLUGIN_XPLANE, XPLM_MSG_AIRPORT_LOADED, nullptr);
+        auto loadedEdds = [] {
+            return std::any_of(g_log.begin(), g_log.end(),
+                               [](const std::string &l) { return l.find("airport EDDS loaded") != std::string::npos; });
+        };
+        const double deadline = now() + 20.0;
+        while (!loadedEdds() && now() < deadline) {
+            runLoops();
+            drawFrame(win);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        expect(loadedEdds(), "relocation: EDDS loaded");
+        press("aptnavng/taxi_route");
+        drawFrame(win);
+        drawFrame(win);
+        screenshot(win, g_work + "/5_relocated_taxi_route.ppm");
+        clickWindow(win, tw, 80, kTaxiRunwayRowY); // first runway end of EDDS
+        drawFrame(win);
+        clickWindow(win, tw, 40, kTaxiPlanButtonY); // "Plan route"
+        drawFrame(win);
+        screenshot(win, g_work + "/5a_relocated_planned.ppm");
+        const bool planned = std::any_of(g_log.begin(), g_log.end(),
+                                         [](const std::string &l) { return l.find("EDDS: route to RWY") != std::string::npos; });
+        expect(planned, "relocation: 'Plan route' works at the new airport");
+        press("aptnavng/taxi_route");
+    }
 
     disable();
     stop();
