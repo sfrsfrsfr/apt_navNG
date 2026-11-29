@@ -52,6 +52,17 @@ LineClass classifyLine(int t)
     }
 }
 
+bool isGuideLine(int t)
+{
+    switch (t) {
+    case 1: case 7: case 10: case 51: case 57: case 60: // taxiway centrelines
+    case 8: case 9: case 58: case 59:                   // parking lead-in lines
+        return true;
+    default:
+        return false;
+    }
+}
+
 float lineWidthMetres(int t)
 {
     // Width of the painted texture span in X-Plane 12's line definitions,
@@ -247,12 +258,14 @@ struct Builder {
             }
             const LineClass cls = classifyLine(a.lineType);
             const float widthM = lineWidthMetres(a.lineType);
-            if (open && cur.cls == cls && cur.widthM == widthM) {
+            const bool guide = isGuideLine(a.lineType);
+            if (open && cur.cls == cls && cur.widthM == widthM && cur.guide == guide) {
                 cur.points.insert(cur.points.end(), pts.begin() + 1, pts.end());
             } else {
                 flush();
                 cur.cls = cls;
                 cur.widthM = widthM;
+                cur.guide = guide;
                 cur.points = pts;
                 open = true;
             }

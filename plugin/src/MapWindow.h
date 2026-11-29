@@ -3,6 +3,7 @@
 // The airport map overlay: a borderless, input-transparent window that shows
 // the current airport and the user aircraft. No UI elements of its own.
 
+#include "Destination.h"
 #include "ImGuiXpWindow.h"
 #include "Settings.h"
 
@@ -50,6 +51,12 @@ public:
     using TrafficSource = std::function<void(std::vector<AircraftState> &)>;
     void setTrafficSource(TrafficSource source) { trafficSource_ = std::move(source); }
 
+    // Destination chosen in the taxi route window (parking position or runway
+    // end): marked on the map with its name.
+    void setDestination(Destination d) { destination_ = d; }
+    // Planned taxi route (local metres; empty = none), drawn below the aircraft.
+    void setRoute(std::vector<aptmap::Vec2> points) { route_ = std::move(points); }
+
     // Always show the whole airport north up (enlarged window), whatever the view settings.
     void setFitAirport(bool fit) { fitAirport_ = fit; }
 
@@ -75,6 +82,8 @@ private:
     std::vector<aptmap::AircraftMarker> trafficMarkers_;
     aptmap::Camera               camera_;
     bool                         fitAirport_ = false;
+    Destination                  destination_;
+    std::vector<aptmap::Vec2>    route_;
 
     void updateReadableScale();
     // Layers of the current size (normal / enlarged)

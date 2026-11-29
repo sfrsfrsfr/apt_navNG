@@ -1,0 +1,375 @@
+#include "aptmap/TaxiRouter.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+#include <queue>
+#include <unordered_map>
+
+namespace aptmap {
+
+namespace {
+
+struct Edge {
+    int    to;
+    double length;
+    double cost;
+    int    name;   // index into Graph::names, -1 = none
+};
+
+// Segment of the graph as drawn (for attaching the start / end point)
+struct Segment {
+    int    a, b;
+    bool   oneWay; // only a -> b
+    double factor; // cost per metre
+    int    name;
+};
+
+struct Graph {
+    std::vector<Vec2>              nodes;
+    std::vector<std::vector<Edge>> adj;
+    std::vector<Segment>           segments;
+    std::vector<std::string>       names;
+
+    int addNode(Vec2 p)
+    {
+        nodes.push_back(p);
+        adj.emplace_back();
+        return static_cast<int>(nodes.size()) - 1;
+    }
+    void link(int a, int b, double factor, int name)
+    {
+        const double len = length(nodes[static_cast<std::size_t>(b)] - nodes[static_cast<std::size_t>(a)]);
+        adj[static_cast<std::size_t>(a)].push_back({b, len, len * factor, name});
+    }
+    void addSegment(int a, int b, bool oneWay, double factor, int name)
+    {
+        if (a == b) {
+            return;
+        }
+        link(a, b, factor, name);
+        if (!oneWay) {
+            link(b, a, factor, name);
+        }
+        segments.push_back({a, b, oneWay, factor, name});
+    }
+    int nameIndex(const std::string &n)
+    {
+        if (n.empty()) {
+            return -1;
+        }
+        const auto it = std::find(names.begin(), names.end(), n);
+        if (it != names.end()) {
+            return static_cast<int>(it - names.begin());
+        }
+        names.push_back(n);
+        return static_cast<int>(names.size()) - 1;
+    }
+};
+
+// Closest point on segment ab to p: parameter t in [0, 1] and distance
+double project(Vec2 p, Vec2 a, Vec2 b, double &t)
+{
+    const Vec2 ab = b - a;
+    const double len2 = static_cast<double>(ab.x) * ab.x + static_cast<double>(ab.y) * ab.y;
+    t = len2 > 0.0 ? std::clamp(((p.x - a.x) * static_cast<double>(ab.x) + (p.y - a.y) * static_cast<double>(ab.y)) / len2,
+                                0.0, 1.0)
+                   : 0.0;
+    const Vec2 q{static_cast<float>(a.x + ab.x * t), static_cast<float>(a.y + ab.y * t)};
+    return length(p - q);
+}
+
+Graph networkGraph(const aptdat::Airport &apt, const MapGeometry &g, const RouteOptions &opt)
+{
+    Graph graph;
+    std::unordered_map<int, int> index;
+    for (const auto &n : apt.taxiNodes) {
+        index.emplace(n.id, graph.addNode(g.projection.toLocal(n.pos)));
+    }
+    for (const auto &e : apt.taxiEdges) {
+        const auto a = index.find(e.from), b = index.find(e.to);
+        if (a == index.end() || b == index.end()) {
+            continue;
+        }
+        graph.addSegment(a->second, b->second, e.oneWay, e.isRunway ? opt.runwayCostFactor : 1.0,
+                         graph.nameIndex(e.name));
+    }
+    return graph;
+}
+
+// Guide lines as a graph: polyline vertices, an end close to another line
+// joins it (T-junctions), points closer than lineMergeM are merged.
+Graph linesGraph(const MapGeometry &g, const RouteOptions &opt)
+{
+    std::vector<const std::vector<Vec2> *> polys;
+    std::vector<Bounds> polyBounds;
+    for (const auto &l : g.lines) {
+        if (l.guide && l.points.size() >= 2) {
+            polys.push_back(&l.points);
+            polyBounds.push_back(l.bounds);
+        }
+    }
+    std::vector<Vec2> raw;                  // raw nodes
+    std::vector<std::pair<int, int>> links; // raw edges
+    std::vector<std::vector<int>> vertexNode(polys.size());
+    for (std::size_t i = 0; i < polys.size(); ++i) {
+        for (const Vec2 p : *polys[i]) {
+            vertexNode[i].push_back(static_cast<int>(raw.size()));
+            raw.push_back(p);
+        }
+    }
+
+    // Ends near another line: split that segment there and link the end to it
+    struct Split {
+        double t;
+        int    node;
+    };
+    std::vector<std::vector<std::vector<Split>>> splits(polys.size());
+    for (std::size_t i = 0; i < polys.size(); ++i) {
+        splits[i].resize(polys[i]->size() - 1);
+    }
+    for (std::size_t i = 0; i < polys.size(); ++i) {
+        const auto &pi = *polys[i];
+        for (const std::size_t end : {std::size_t{0}, pi.size() - 1}) {
+            const Vec2 p = pi[end];
+            double best = opt.lineSnapM;
+            std::size_t bj = 0, bk = 0;
+            double bt = 0.0;
+            bool found = false;
+            for (std::size_t j = 0; j < polys.size(); ++j) {
+                const Bounds &b = polyBounds[j];
+                if (p.x < b.min.x - best || p.x > b.max.x + best || p.y < b.min.y - best || p.y > b.max.y + best) {
+                    continue;
+                }
+                const auto &pj = *polys[j];
+                for (std::size_t k = 0; k + 1 < pj.size(); ++k) {
+                    if (j == i && (k + 1 == end || k == end || (end == 0 && k == 0))) {
+                        continue; // the end's own segment(s)
+                    }
+                    double t;
+                    const double d = project(p, pj[k], pj[k + 1], t);
+                    if (d < best) {
+                        best = d;
+                        bj = j;
+                        bk = k;
+                        bt = t;
+                        found = true;
+                    }
+                }
+            }
+            if (!found) {
+                continue;
+            }
+            const auto &pj = *polys[bj];
+            const Vec2 q = pj[bk] + (pj[bk + 1] - pj[bk]) * static_cast<float>(bt);
+            const int node = static_cast<int>(raw.size());
+            raw.push_back(q);
+            splits[bj][bk].push_back({bt, node});
+            links.emplace_back(vertexNode[i][end], node);
+        }
+    }
+    for (std::size_t i = 0; i < polys.size(); ++i) {
+        for (std::size_t k = 0; k + 1 < polys[i]->size(); ++k) {
+            auto &sp = splits[i][k];
+            std::sort(sp.begin(), sp.end(), [](const Split &x, const Split &y) { return x.t < y.t; });
+            int prev = vertexNode[i][k];
+            for (const auto &s : sp) {
+                links.emplace_back(prev, s.node);
+                prev = s.node;
+            }
+            links.emplace_back(prev, vertexNode[i][k + 1]);
+        }
+    }
+
+    // Merge close points (grid of lineMergeM cells, union-find)
+    std::vector<int> parent(raw.size());
+    std::iota(parent.begin(), parent.end(), 0);
+    auto find = [&](int x) {
+        while (parent[static_cast<std::size_t>(x)] != x) {
+            parent[static_cast<std::size_t>(x)] = parent[static_cast<std::size_t>(parent[static_cast<std::size_t>(x)])];
+            x = parent[static_cast<std::size_t>(x)];
+        }
+        return x;
+    };
+    const double cell = opt.lineMergeM;
+    auto key = [](long long cx, long long cy) { return (cx << 32) ^ (cy & 0xffffffffLL); };
+    std::unordered_map<long long, std::vector<int>> grid;
+    for (std::size_t n = 0; n < raw.size(); ++n) {
+        const auto cx = static_cast<long long>(std::floor(raw[n].x / cell));
+        const auto cy = static_cast<long long>(std::floor(raw[n].y / cell));
+        for (long long dx = -1; dx <= 1; ++dx) {
+            for (long long dy = -1; dy <= 1; ++dy) {
+                const auto it = grid.find(key(cx + dx, cy + dy));
+                if (it == grid.end()) {
+                    continue;
+                }
+                for (const int m : it->second) {
+                    if (length(raw[n] - raw[static_cast<std::size_t>(m)]) <= cell) {
+                        parent[static_cast<std::size_t>(find(static_cast<int>(n)))] = find(m);
+                    }
+                }
+            }
+        }
+        grid[key(cx, cy)].push_back(static_cast<int>(n));
+    }
+
+    Graph graph;
+    std::vector<int> nodeOf(raw.size(), -1);
+    for (std::size_t n = 0; n < raw.size(); ++n) {
+        const auto r = static_cast<std::size_t>(find(static_cast<int>(n)));
+        if (nodeOf[r] < 0) {
+            nodeOf[r] = graph.addNode(raw[r]);
+        }
+        nodeOf[n] = nodeOf[r];
+    }
+    for (const auto &[a, b] : links) {
+        graph.addSegment(nodeOf[static_cast<std::size_t>(a)], nodeOf[static_cast<std::size_t>(b)], false, 1.0, -1);
+    }
+    return graph;
+}
+
+// Connects point p to the nearest segment: a new node on it (split), and a
+// node at p linked to it. Returns the node at p, -1 if farther than maxM.
+// `segmentOut` receives the segment index (for start and end on one segment).
+int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, double &tOut)
+{
+    double best = maxM;
+    int bestSeg = -1;
+    double bestT = 0.0;
+    for (std::size_t s = 0; s < graph.segments.size(); ++s) {
+        const Segment &seg = graph.segments[s];
+        double t;
+        const double d = project(p, graph.nodes[static_cast<std::size_t>(seg.a)], graph.nodes[static_cast<std::size_t>(seg.b)], t);
+        if (d < best) {
+            best = d;
+            bestSeg = static_cast<int>(s);
+            bestT = t;
+        }
+    }
+    segmentOut = bestSeg;
+    tOut = bestT;
+    if (bestSeg < 0) {
+        return -1;
+    }
+    const Segment seg = graph.segments[static_cast<std::size_t>(bestSeg)]; // copy: addNode may reallocate
+    const Vec2 a = graph.nodes[static_cast<std::size_t>(seg.a)], b = graph.nodes[static_cast<std::size_t>(seg.b)];
+    const int on = graph.addNode(a + (b - a) * static_cast<float>(bestT));
+    graph.link(seg.a, on, seg.factor, seg.name);
+    graph.link(on, seg.b, seg.factor, seg.name);
+    if (!seg.oneWay) {
+        graph.link(on, seg.a, seg.factor, seg.name);
+        graph.link(seg.b, on, seg.factor, seg.name);
+    }
+    const int at = graph.addNode(p);
+    if (isStart) {
+        graph.link(at, on, 1.0, -1);
+    } else {
+        graph.link(on, at, 1.0, -1);
+    }
+    return at;
+}
+
+} // namespace
+
+TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
+                        const RouteOptions &opt)
+{
+    TaxiRoute route;
+    Graph graph;
+    if (!airport.taxiEdges.empty()) {
+        graph = networkGraph(airport, geometry, opt);
+        route.source = TaxiRoute::Source::Network;
+    }
+    if (graph.segments.empty()) {
+        graph = linesGraph(geometry, opt);
+        route.source = TaxiRoute::Source::Lines;
+    }
+    if (graph.segments.empty()) {
+        route.error = "This airport has no taxi route network and no taxi lines.";
+        return route;
+    }
+
+    const std::size_t baseNodes = graph.nodes.size();
+    int startSeg, endSeg;
+    double startT, endT;
+    const int start = attach(graph, from, opt.maxAttachM, true, startSeg, startT);
+    if (start < 0) {
+        route.error = "The aircraft is too far from the taxiways.";
+        return route;
+    }
+    const int end = attach(graph, to, opt.maxAttachM, false, endSeg, endT);
+    if (end < 0) {
+        route.error = "The destination is too far from the taxiways.";
+        return route;
+    }
+    if (startSeg == endSeg) {
+        // Both on one segment: also straight along it (if its direction allows)
+        const Segment &seg = graph.segments[static_cast<std::size_t>(startSeg)];
+        const int startOn = static_cast<int>(baseNodes);  // node on the segment added by attach(start)
+        const int endOn = static_cast<int>(baseNodes) + 2;
+        if (!seg.oneWay || startT <= endT) {
+            graph.link(startOn, endOn, seg.factor, seg.name);
+        }
+        if (!seg.oneWay || endT <= startT) {
+            graph.link(endOn, startOn, seg.factor, seg.name);
+        }
+    }
+
+    // Dijkstra
+    const auto n = graph.nodes.size();
+    std::vector<double> dist(n, std::numeric_limits<double>::infinity());
+    std::vector<int> prev(n, -1), prevName(n, -1);
+    std::vector<double> prevLen(n, 0.0);
+    using Item = std::pair<double, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+    dist[static_cast<std::size_t>(start)] = 0.0;
+    queue.push({0.0, start});
+    while (!queue.empty()) {
+        const auto [d, u] = queue.top();
+        queue.pop();
+        if (d > dist[static_cast<std::size_t>(u)]) {
+            continue;
+        }
+        if (u == end) {
+            break;
+        }
+        for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
+            const double nd = d + e.cost;
+            if (nd < dist[static_cast<std::size_t>(e.to)]) {
+                dist[static_cast<std::size_t>(e.to)] = nd;
+                prev[static_cast<std::size_t>(e.to)] = u;
+                prevName[static_cast<std::size_t>(e.to)] = e.name;
+                prevLen[static_cast<std::size_t>(e.to)] = e.length;
+                queue.push({nd, e.to});
+            }
+        }
+    }
+    if (!std::isfinite(dist[static_cast<std::size_t>(end)])) {
+        route.error = "No connection along the taxiways to the destination.";
+        return route;
+    }
+
+    std::vector<int> path;
+    for (int v = end; v >= 0; v = prev[static_cast<std::size_t>(v)]) {
+        path.push_back(v);
+    }
+    std::reverse(path.begin(), path.end());
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        const auto v = static_cast<std::size_t>(path[i]);
+        route.points.push_back(graph.nodes[v]);
+        if (i > 0) {
+            route.lengthM += prevLen[v];
+            // Named edges only if really taxied along (attaching at a junction
+            // leaves zero-length pieces of the neighbouring taxiway)
+            const int name = prevLen[v] >= 1.0 ? prevName[v] : -1;
+            if (name >= 0 && (route.taxiways.empty() || route.taxiways.back() != graph.names[static_cast<std::size_t>(name)])) {
+                route.taxiways.push_back(graph.names[static_cast<std::size_t>(name)]);
+            }
+        }
+    }
+    route.ok = true;
+    return route;
+}
+
+} // namespace aptmap

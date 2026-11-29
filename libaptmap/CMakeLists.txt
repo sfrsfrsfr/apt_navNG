@@ -11,6 +11,7 @@ add_library(aptmap STATIC
     src/LabelLayout.cpp
     src/MapGeometry.cpp
     src/Projection.cpp
+    src/TaxiRouter.cpp
 )
 add_library(AptNav::aptmap ALIAS aptmap)
 target_include_directories(aptmap PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")

@@ -8,6 +8,8 @@
 
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace aptmap {
 
@@ -45,5 +47,24 @@ int parkingAt(std::span<const StartupShape> startups, const Camera &camera, Vec2
 // if the scenery gives them, size class and operation type on a second line:
 // "Gate 31\nB, Airline".
 std::string parkingLabel(const StartupShape &startup);
+
+// Short name of an operation type: "GA", "Airline", "Cargo", "Mil"; "Other" for Unknown.
+const char *parkingUseName(ParkingUse use);
+
+// Name of a parking position for lists: its name, or its type if unnamed.
+std::string parkingName(const StartupShape &startup);
+
+// Natural order: runs of digits compare by value ("A2" < "A10" < "B1"),
+// letters case-insensitively.
+bool naturalLess(std::string_view a, std::string_view b);
+
+// Parking positions grouped by operation type in the order GA, Airline,
+// Cargo, Mil, then those without one; each group in natural name order;
+// empty groups left out. Indices into `startups`.
+struct ParkingGroup {
+    ParkingUse       use = ParkingUse::Unknown;
+    std::vector<int> indices;
+};
+std::vector<ParkingGroup> groupParkings(std::span<const StartupShape> startups);
 
 } // namespace aptmap

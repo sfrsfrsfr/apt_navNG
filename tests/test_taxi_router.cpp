@@ -1,0 +1,122 @@
+#include "aptmap/TaxiRouter.h"
+
+#include "aptdat/AptDatParser.h"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstdio>
+#include <string>
+
+using namespace aptmap;
+using Catch::Approx;
+
+namespace {
+
+constexpr double kM = 1.0 / 111195.08; // 1 m in degrees at the equator (datum 0/0)
+
+// Square A(0,0) B(100,0) C(100,100) D(0,100), metres east / north.
+// A-B taxiway "A", B-C taxiway "B" (oneway optional), A-D runway, D-C taxiway "C".
+std::string square(bool bcOneWayBackwards)
+{
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XRTE Route\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 0 both 0 A\n"
+                  "1201 0 %.9f both 1 B\n"
+                  "1201 %.9f %.9f both 2 C\n"
+                  "1201 %.9f 0 both 3 D\n"
+                  "1202 0 1 twoway taxiway_C A\n"
+                  "%s"
+                  "1202 0 3 twoway runway 09/27\n"
+                  "1202 3 2 twoway taxiway_C C\n"
+                  "99\n",
+                  100 * kM, 100 * kM, 100 * kM, 100 * kM,
+                  bcOneWayBackwards ? "1202 2 1 oneway taxiway_C B\n" : "1202 1 2 twoway taxiway_C B\n");
+    return text;
+}
+
+struct Fixture {
+    aptdat::Airport apt;
+    MapGeometry     geo;
+    explicit Fixture(const std::string &text)
+    {
+        auto parsed = aptdat::parseAirportText(text);
+        REQUIRE(parsed);
+        apt = *parsed;
+        geo = buildMapGeometry(apt);
+    }
+    Vec2 at(double east, double north) const { return geo.projection.toLocal({north * kM, east * kM}); }
+};
+
+} // namespace
+
+TEST_CASE("taxi route: network, runway avoided, names along the way", "[route]")
+{
+    const Fixture f(square(false));
+    // From just south of A to a parking position east of C
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(0, -10), f.at(110, 100));
+    REQUIRE(r.ok);
+    CHECK(r.source == TaxiRoute::Source::Network);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"}); // not over the runway (same length, but costlier)
+    CHECK(r.lengthM == Approx(10 + 200 + 10).margin(0.5));
+    CHECK(length(r.points.front() - f.at(0, -10)) < 0.01);
+    CHECK(length(r.points.back() - f.at(110, 100)) < 0.01);
+}
+
+TEST_CASE("taxi route: one-way edges are respected", "[route]")
+{
+    const Fixture f(square(true)); // B may only be taxied from C to B
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(0, -10), f.at(110, 100));
+    REQUIRE(r.ok);
+    CHECK(r.taxiways == std::vector<std::string>{"09/27", "C"}); // has to take the runway
+}
+
+TEST_CASE("taxi route: start and end on the same edge", "[route]")
+{
+    const Fixture f(square(false));
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(20, -5), f.at(80, -5));
+    REQUIRE(r.ok);
+    CHECK(r.lengthM == Approx(5 + 60 + 5).margin(0.5));
+    CHECK(r.taxiways == std::vector<std::string>{"A"});
+}
+
+TEST_CASE("taxi route: errors", "[route]")
+{
+    const Fixture f(square(false));
+    const auto far = planTaxiRoute(f.apt, f.geo, f.at(0, -1000), f.at(110, 100));
+    CHECK_FALSE(far.ok);
+    CHECK(far.error.find("aircraft") != std::string::npos);
+
+    const Fixture empty("1 0 0 0 XEMP Empty\n1302 datum_lat 0\n1302 datum_lon 0\n99\n");
+    const auto none = planTaxiRoute(empty.apt, empty.geo, {0, 0}, {10, 10});
+    CHECK_FALSE(none.ok);
+    CHECK(none.error.find("no taxi route network") != std::string::npos);
+}
+
+TEST_CASE("taxi route: without a network along the taxi lines (T-junction joined)", "[route]")
+{
+    // Centreline west-east (0,0)-(200,0); a second one from 3 m north of it at
+    // x=100 up to (100,100): its end is joined to the first line
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XLIN Lines\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "120\n111 0 0 1\n115 0 %.9f\n"
+                  "120\n111 %.9f %.9f 1\n115 %.9f %.9f\n"
+                  "120\n111 %.9f 0 3\n115 %.9f %.9f\n" // an edge line: not followed
+                  "99\n",
+                  200 * kM, 3 * kM, 100 * kM, 100 * kM, 100 * kM, -20 * kM, -20 * kM, 200 * kM);
+    const Fixture f(text);
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(0, -5), f.at(100, 110));
+    REQUIRE(r.ok);
+    CHECK(r.source == TaxiRoute::Source::Lines);
+    CHECK(r.taxiways.empty());
+    CHECK(r.lengthM == Approx(5 + 100 + 3 + 97 + 10).margin(1.0));
+
+    // The other line is not a guide line: unreachable target farther than the snap -> via the T only
+    const auto back = planTaxiRoute(f.apt, f.geo, f.at(100, 110), f.at(200, -5));
+    REQUIRE(back.ok);
+    CHECK(back.lengthM == Approx(10 + 97 + 3 + 100 + 5).margin(1.0));
+}

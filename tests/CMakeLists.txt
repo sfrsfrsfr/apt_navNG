@@ -22,6 +22,7 @@ add_executable(aptnav_tests
     test_map_geometry.cpp
     test_scenery_packs.cpp
     test_settings.cpp
+    test_taxi_router.cpp
     test_text_utils.cpp
     test_xplane_installs.cpp
     # SDK-free plugin code under test

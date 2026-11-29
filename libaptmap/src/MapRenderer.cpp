@@ -49,6 +49,8 @@ MapStyle MapStyle::dark()
     s.trafficOutline = IM_COL32(8, 24, 64, 255);
     s.trafficAir = IM_COL32(160, 220, 255, 255);     // in the air: lighter, slightly cyan
     s.trafficAirShade = IM_COL32(80, 160, 225, 255);
+    s.route = IM_COL32(255, 40, 200, 255);           // taxi route: navigation magenta
+    s.routeOutline = IM_COL32(20, 0, 20, 230);
     s.labelBackground = IM_COL32(10, 14, 18, 210);
     s.labelText = IM_COL32(255, 220, 60, 255);
     s.runwayLabelText = IM_COL32(255, 255, 255, 255);
@@ -217,7 +219,7 @@ private:
 
 DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec2 origin, ImVec2 size,
                   const MapLayers &layers, const MapStyle &st, const std::optional<AircraftMarker> &aircraft,
-                  std::span<const AircraftMarker> traffic,
+                  std::span<const AircraftMarker> traffic, std::span<const Vec2> route,
                   ImFont *font, float fontSize)
 {
     if (!font) {
@@ -443,6 +445,18 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImVec2 p = x(s.pos);
             labels.place({p.x, p.y + fontSize * 1.1f}, s.name, parkingColour(st, s.use));
         }
+    }
+
+    // Planned taxi route: above the map and its labels, below the aircraft
+    if (route.size() >= 2) {
+        buf.clear();
+        for (const Vec2 p : route) {
+            buf.push_back(x(p));
+        }
+        const int n = static_cast<int>(buf.size());
+        dl.AddPolyline(buf.data(), n, st.routeOutline, ImDrawFlags_None, 7.0f);
+        dl.AddPolyline(buf.data(), n, st.route, ImDrawFlags_None, 4.0f);
+        dl.AddCircleFilled(buf.back(), 5.0f, st.route, 16); // destination end
     }
 
     // Aircraft last, so labels never hide them; other aircraft before the

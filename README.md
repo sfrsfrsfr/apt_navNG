@@ -77,7 +77,23 @@ the settings window.
   picks the size: *Normal* (default), *Enlarged* or *Last used* (as the map was
   when it closed; normal after an X-Plane start, the enlarged state is not saved).
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
-  shown), *Enlarged map* (checked while enlarged), *Settings...*
+  shown), *Enlarged map* (checked while enlarged), *Taxi Route*, *Settings...*
+- **Taxi Route window**: destinations in groups: *Runway* first (each runway
+  end, e.g. 08L, with length and width; the target is its threshold), then the
+  parking positions by operation type (GA, Airline, Cargo, Mil, then those
+  without one), in natural name order (A2 before A10), with size class and
+  type. A click selects one as the destination (again or *Clear* to deselect);
+  the map marks it with a ring and its name at any zoom. A new airport clears it.
+  **Plan route** computes the shortest suitable route from the aircraft to it
+  (stand to runway for departure, runway exit to stand after landing)
+  along the airport's taxi route network (apt.dat 1201/1202: one-way edges
+  respected, runway edges count 5x their length so they are only crossed or
+  used when there is no other way), or, without a network, along the taxi
+  lines (centrelines and parking lead-in lines; line ends within 6 m of another
+  line join it). The route is drawn on the map in magenta; the window lists the
+  taxiways along it and its length. Not more than 300 m between the aircraft or
+  the destination and the taxiways; the route is not updated as the
+  aircraft moves (plan again), and a new destination clears it.
 - **Settings window**: sections *Map window*, *Transparency* and *Layers*
   open and close; the window height follows the content (top edge fixed, at
   most the screen height, then it scrolls), so only its width can be dragged.
@@ -110,6 +126,7 @@ Commands (assign keys in X-Plane's keyboard settings):
 |-------------------------------------------|-------------------------------------------|
 | `aptnavng/toggle_map`                     | Show/hide the map                         |
 | `aptnavng/toggle_size`                    | Normal / enlarged map                     |
+| `aptnavng/taxi_route`                     | Open/close the Taxi Route window          |
 | `aptnavng/settings`                       | Open/close the settings window            |
 | `aptnavng/snap_top_left` / `_top_middle` / `_top_right` | Snap the map to the top edge of the screen |
 | `aptnavng/snap_middle_left` / `_centre` / `_middle_right` | Snap the map to the left edge / centre / right edge |
@@ -121,7 +138,7 @@ Commands (assign keys in X-Plane's keyboard settings):
 top of a real OpenGL context and runs a scripted session (indexing, airport
 detection, rendering, snap commands, enlarged map, settings window (height
 fitted to the sections opened by simulated clicks), auto-close,
-auto show after landing, traffic and parking hover labels, settings saved), writing screenshots to the work directory:
+auto show after landing, traffic and parking hover labels, taxi route window, settings saved), writing screenshots to the work directory:
 
 ```bash
 build/debug/tests/xplm_harness/xplm-harness build/debug/AptNavNG/lin_x64/AptNavNG.xpl \

@@ -9,6 +9,7 @@
 #include "Traffic.h"
 #include "Settings.h"
 #include "SettingsWindow.h"
+#include "TaxiRouteWindow.h"
 
 #include "aptdat/Airport.h"
 #include "aptdat/AirportIndex.h"
@@ -52,6 +53,8 @@ private:
     void setMapVisible(bool visible);
     void setEnlarged(bool enlarged);
     void toggleSettings();
+    void toggleTaxiRoute();
+    aptmap::TaxiRoute planRoute(Destination destination);
     void snapWindow(SnapPosition where);
     void applyWindowGeometry();   // settings (+ enlarged state) -> X-Plane window, clamped to the screen
     void settingsChanged();
@@ -84,6 +87,7 @@ private:
     std::unique_ptr<Traffic>        traffic_;   // other aircraft (TCAS datarefs)
     std::unique_ptr<MapWindow>      map_;
     std::unique_ptr<SettingsWindow> settingsWindow_;
+    std::unique_ptr<TaxiRouteWindow> taxiRouteWindow_;
 
     std::vector<std::unique_ptr<Command>> commands_;
     XPLMCommandRef                        toggleMapCmd_ = nullptr;

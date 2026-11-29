@@ -54,36 +54,105 @@ int parkingAt(std::span<const StartupShape> startups, const Camera &camera, Vec2
     return best;
 }
 
+const char *parkingUseName(ParkingUse use)
+{
+    switch (use) {
+    case ParkingUse::GeneralAviation: return "GA";
+    case ParkingUse::Airline:         return "Airline";
+    case ParkingUse::Cargo:           return "Cargo";
+    case ParkingUse::Military:        return "Mil";
+    case ParkingUse::Unknown:         break;
+    }
+    return "Other";
+}
+
+std::string parkingName(const StartupShape &s)
+{
+    if (!s.name.empty()) {
+        return s.name;
+    }
+    switch (s.type) {
+    case aptdat::StartupType::Gate:    return "Gate";
+    case aptdat::StartupType::Hangar:  return "Hangar";
+    case aptdat::StartupType::TieDown: return "Tie-down";
+    case aptdat::StartupType::Misc:    break;
+    }
+    return "Parking";
+}
+
 std::string parkingLabel(const StartupShape &s)
 {
-    std::string text = s.name;
-    if (text.empty()) {
-        switch (s.type) {
-        case aptdat::StartupType::Gate:    text = "Gate"; break;
-        case aptdat::StartupType::Hangar:  text = "Hangar"; break;
-        case aptdat::StartupType::TieDown: text = "Tie-down"; break;
-        case aptdat::StartupType::Misc:    text = "Parking"; break;
-        }
-    }
+    std::string text = parkingName(s);
     std::string details;
     if (s.widthClass >= 'A' && s.widthClass <= 'F') {
         details = s.widthClass;
     }
-    std::string op;
-    switch (s.use) {
-    case ParkingUse::GeneralAviation: op = "GA"; break;
-    case ParkingUse::Airline:         op = "Airline"; break;
-    case ParkingUse::Cargo:           op = "Cargo"; break;
-    case ParkingUse::Military:        op = "Mil"; break;
-    case ParkingUse::Unknown:         break;
-    }
-    if (!op.empty()) {
-        details += (details.empty() ? "" : ", ") + op;
+    if (s.use != ParkingUse::Unknown) {
+        details += (details.empty() ? "" : ", ") + std::string(parkingUseName(s.use));
     }
     if (!details.empty()) {
         text += "\n" + details;
     }
     return text;
+}
+
+bool naturalLess(std::string_view a, std::string_view b)
+{
+    auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    std::size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        if (digit(a[i]) && digit(b[j])) {
+            // Compare the numbers: skip leading zeros, then longer is larger, then digit by digit
+            std::size_t i0 = i, j0 = j;
+            while (i0 < a.size() && a[i0] == '0') ++i0;
+            while (j0 < b.size() && b[j0] == '0') ++j0;
+            std::size_t i1 = i0, j1 = j0;
+            while (i1 < a.size() && digit(a[i1])) ++i1;
+            while (j1 < b.size() && digit(b[j1])) ++j1;
+            if (i1 - i0 != j1 - j0) {
+                return i1 - i0 < j1 - j0;
+            }
+            const int c = a.substr(i0, i1 - i0).compare(b.substr(j0, j1 - j0));
+            if (c != 0) {
+                return c < 0;
+            }
+            i = i1;
+            j = j1;
+            continue;
+        }
+        const char ca = lower(a[i]), cb = lower(b[j]);
+        if (ca != cb) {
+            return ca < cb;
+        }
+        ++i;
+        ++j;
+    }
+    return a.size() - i < b.size() - j; // shorter rest first ("A" < "A1")
+}
+
+std::vector<ParkingGroup> groupParkings(std::span<const StartupShape> startups)
+{
+    std::vector<ParkingGroup> groups;
+    for (const ParkingUse use : {ParkingUse::GeneralAviation, ParkingUse::Airline, ParkingUse::Cargo,
+                                 ParkingUse::Military, ParkingUse::Unknown}) {
+        ParkingGroup g;
+        g.use = use;
+        for (std::size_t i = 0; i < startups.size(); ++i) {
+            if (startups[i].use == use) {
+                g.indices.push_back(static_cast<int>(i));
+            }
+        }
+        if (g.indices.empty()) {
+            continue;
+        }
+        std::stable_sort(g.indices.begin(), g.indices.end(), [&](int x, int y) {
+            return naturalLess(parkingName(startups[static_cast<std::size_t>(x)]),
+                               parkingName(startups[static_cast<std::size_t>(y)]));
+        });
+        groups.push_back(std::move(g));
+    }
+    return groups;
 }
 
 } // namespace aptmap

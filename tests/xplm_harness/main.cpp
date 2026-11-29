@@ -8,6 +8,7 @@
 // detection, map rendering, snap commands, settings window (height fits
 // the content as sections open and close), auto-close
 // when airborne out of range, auto show after landing, traffic and parking hover labels,
+// taxi route window (parking list, selection marked on the map),
 // settings saved on stop.
 //
 // --preview FILE.png: only opens the settings window (default settings) and
@@ -47,6 +48,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
+constexpr int kTaxiRunwayRowY = 157;  // window-local y of runway 08L in the list (checked by screenshot)
+constexpr int kTaxiParkingRowY = 257; // parking 581, first of the GA group
+constexpr int kTaxiPlanButtonY = 102; // "Plan route" button; "Clear route" next to it at x 124
+constexpr int kTaxiClearRouteX = 124;
 constexpr int kScreenW = 1600, kScreenH = 1000;
 
 std::string g_root, g_work;
@@ -570,7 +575,7 @@ int main(int argc, char **argv)
 
     if (!preview.empty()) {
         // Preview mode: settings window only, with default settings
-        bool ok = g_windows.size() == 2;
+        bool ok = g_windows.size() == 3;
         if (ok) {
             press("aptnavng/settings");
             drawFrame(win);
@@ -586,16 +591,18 @@ int main(int argc, char **argv)
         return ok ? 0 : 1;
     }
 
-    expect(g_windows.size() == 2, "two windows created (map, settings)");
-    expect(g_cmds.size() == 12, "12 commands created (" + std::to_string(g_cmds.size()) + ")");
+    expect(g_windows.size() == 3, "three windows created (map, settings, taxi route)");
+    expect(g_cmds.size() == 13, "13 commands created (" + std::to_string(g_cmds.size()) + ")");
     expect(g_pluginsMenuEntries.size() == 1 && g_pluginsMenuEntries[0] == "AptNavNG",
            "Plugins menu entry 'AptNavNG'");
-    expect(g_menuItems.size() == 3 && g_menuItems[0].name == "Show airport map" &&
+    expect(g_menuItems.size() == 4 && g_menuItems[0].name == "Show airport map" &&
                g_menuItems[0].command == "aptnavng/toggle_map" && g_menuItems[1].name == "Enlarged map" &&
-               g_menuItems[1].command == "aptnavng/toggle_size" && g_menuItems[2].name == "Settings..." &&
-               g_menuItems[2].command == "aptnavng/settings",
-           "submenu: 'Show airport map' -> toggle_map, 'Enlarged map' -> toggle_size, 'Settings...' -> settings");
-    expect(g_menuItems.size() == 3 && !g_menuItems[0].checked && !g_menuItems[1].checked && !g_menuItems[2].checked,
+               g_menuItems[1].command == "aptnavng/toggle_size" && g_menuItems[2].name == "Taxi Route" &&
+               g_menuItems[2].command == "aptnavng/taxi_route" && g_menuItems[3].name == "Settings..." &&
+               g_menuItems[3].command == "aptnavng/settings",
+           "submenu: 'Show airport map', 'Enlarged map', 'Taxi Route', 'Settings...' with their commands");
+    expect(g_menuItems.size() == 4 && !g_menuItems[0].checked && !g_menuItems[1].checked && !g_menuItems[2].checked &&
+               !g_menuItems[3].checked,
            "all unchecked at start");
 
     // Wait for indexing + airport detection
@@ -825,7 +832,7 @@ int main(int argc, char **argv)
 
     press("aptnavng/settings");
     expect(g_windows[1]->visible, "settings command opens the settings window");
-    expect(!g_menuItems[2].checked, "'Settings...' never has a checkmark");
+    expect(!g_menuItems[3].checked, "'Settings...' never has a checkmark");
     drawFrame(win);
     drawFrame(win);
     screenshot(win, g_work + "/2_settings.ppm");
@@ -853,6 +860,82 @@ int main(int argc, char **argv)
     }
     press("aptnavng/settings");
     expect(!g_windows[1]->visible, "settings command closes the settings window");
+
+    {
+        // Taxi Route window: runway ends, then parking positions by operation
+        // type; a click selects one (the map marks it), "Plan route" plans a
+        // route there from the aircraft and draws it
+        Window &tw = *g_windows[2];
+        int w, h;
+        drawFrame(win);
+        const auto before = readPixels(win, w, h);
+        press("aptnavng/taxi_route");
+        expect(tw.visible, "taxi_route opens the Taxi Route window");
+        drawFrame(win);
+        drawFrame(win);
+        screenshot(win, g_work + "/4_taxi_route.ppm");
+        auto routePixels = [](const std::vector<unsigned char> &px) { // route colour 255,40,200
+            std::size_t n = 0;
+            for (std::size_t i = 0; i + 2 < px.size(); i += 3) {
+                n += (px[i] == 255 && px[i + 1] == 40 && px[i + 2] == 200) ? 1 : 0;
+            }
+            return n;
+        };
+        auto logged = [](const std::string &text) {
+            return std::any_of(g_log.begin(), g_log.end(), [&](const std::string &l) {
+                return l.find(text) != std::string::npos && l.find(" m") != std::string::npos;
+            });
+        };
+        // Plans with the aircraft on taxiway E1 / C3 (taxi node 519): the
+        // harness position (between the terminals) is 333 m from the nearest
+        // connected taxiway
+        auto &lat = ref("sim/flightmodel/position/latitude").value;
+        auto &lon = ref("sim/flightmodel/position/longitude").value;
+        auto planFromTaxiway = [&] {
+            const double lat0 = lat, lon0 = lon;
+            lat = 48.3535740;
+            lon = 11.7815940;
+            clickWindow(win, tw, 40, kTaxiPlanButtonY); // "Plan route"
+            lat = lat0;
+            lon = lon0;
+            drawFrame(win);
+        };
+
+        // To a runway: 08L (first row of the "Runway" group)
+        clickWindow(win, tw, 80, kTaxiRunwayRowY);
+        drawFrame(win);
+        expect(routePixels(readPixels(win, w, h)) == 0, "no route before 'Plan route'");
+        planFromTaxiway();
+        screenshot(win, g_work + "/4a_route_runway.ppm");
+        expect(routePixels(readPixels(win, w, h)) > 200 && logged("route to RWY 08L: "),
+               "'Plan route' to runway 08L draws the route");
+
+        // "Clear route" removes it (and the summary, so the list is back in place)
+        clickWindow(win, tw, kTaxiClearRouteX, kTaxiPlanButtonY);
+        drawFrame(win);
+        expect(routePixels(readPixels(win, w, h)) == 0, "'Clear route' removes the route");
+
+        // To a parking position: 581 (first row of the "GA" group)
+        clickWindow(win, tw, 80, kTaxiParkingRowY);
+        drawFrame(win);
+        clickWindow(win, tw, 40, kTaxiPlanButtonY); // from the harness position
+        drawFrame(win);
+        expect(routePixels(readPixels(win, w, h)) == 0 &&
+                   std::any_of(g_log.begin(), g_log.end(),
+                               [](const std::string &l) { return l.find("route to 581: The aircraft is too far") != std::string::npos; }),
+               "no route when the aircraft is too far from the taxiways");
+        planFromTaxiway();
+        screenshot(win, g_work + "/4a_taxi_route_planned.ppm");
+        const std::size_t routed = routePixels(readPixels(win, w, h));
+        expect(routed > 200 && logged("route to 581: "),
+               "'Plan route' to parking 581 draws the route (" + std::to_string(routed) + " pixels)");
+        press("aptnavng/taxi_route");
+        expect(!tw.visible, "taxi_route closes the Taxi Route window");
+        drawFrame(win);
+        const std::size_t marked = differingPixels(before, readPixels(win, w, h));
+        expect(marked > 100, "destination and route shown on the map (" + std::to_string(marked) + " pixels)");
+        screenshot(win, g_work + "/4b_destination.ppm");
+    }
 
     {
         // Parking hover label. Symbols are drawn below 4 m/px only: switch to

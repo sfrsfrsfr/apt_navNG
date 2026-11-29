@@ -23,6 +23,9 @@ SurfaceClass classifySurface(int surfaceCode);
 // Painted line categories (apt.dat line type codes collapsed for a map).
 enum class LineClass { Centreline, Edge, RunwayHold, OtherHold, White, Other };
 LineClass classifyLine(int lineType);
+// Lines aircraft follow: taxiway centrelines (1, 7, 10 and their black-bordered
+// 51, 57, 60) and parking lead-in lines (8, 9, 58, 59).
+bool isGuideLine(int lineType);
 // Painted width in metres of an apt.dat line type, as X-Plane draws it. For
 // the black-bordered variants (51..92) the coloured part only: the border is
 // not drawn on the map. Unknown types: 0.3 m.
@@ -58,6 +61,7 @@ struct AreaShape {
 struct LineShape {
     LineClass         cls = LineClass::Other;
     float             widthM = 0.3f;          // painted width (lineWidthMetres)
+    bool              guide = false;          // aircraft follow it (isGuideLine): taxi route fallback
     std::vector<Vec2> points;                 // polyline; closed rings repeat the first point
     Bounds            bounds;
 };

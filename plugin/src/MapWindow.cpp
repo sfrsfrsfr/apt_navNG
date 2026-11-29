@@ -146,8 +146,19 @@ void MapWindow::buildUi()
 
     aptmap::MapLayers shown = layers(); // normal or enlarged map
     shown.edgeLights = false;           // viewer only: not drawn in the sim
-    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, shown, style, marker, trafficMarkers_);
+    aptmap::drawMap(dl, *geometry_, camera_, {0, 0}, size, shown, style, marker, trafficMarkers_, route_);
     aptmap::drawNorthArrow(dl, camera_, {0, 0}, size, style);
+
+    // Destination chosen in the taxi route window: ring + name, at any zoom
+    if (destination_.valid(*geometry_)) {
+        const aptmap::Vec2 p = camera_.toScreen(destination_.position(*geometry_), vsize);
+        const ImU32 colour = destination_.colour(style, *geometry_);
+        const float r = 9.0f;
+        dl.AddCircle({p.x, p.y}, r + 1.5f, IM_COL32(0, 0, 0, 220), 24, 4.0f);
+        dl.AddCircle({p.x, p.y}, r, colour, 24, 2.5f);
+        aptmap::drawHoverLabel(dl, destination_.name(*geometry_), {p.x, p.y}, 2.0f * r + 4.0f,
+                               {colour, style.parkingLabelBackground, colour}, {0, 0}, size);
+    }
 
     // Traffic / parking label after the mouse rests on one for kHoverDelay
     updateHover(dl, style, size);

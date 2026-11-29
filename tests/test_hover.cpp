@@ -98,3 +98,39 @@ TEST_CASE("hover: parking label text", "[hover]")
     s.type = aptdat::StartupType::TieDown;
     CHECK(parkingLabel(s) == "Tie-down");
 }
+
+TEST_CASE("parking: natural name order", "[parking]")
+{
+    CHECK(naturalLess("A2", "A10"));
+    CHECK_FALSE(naturalLess("A10", "A2"));
+    CHECK(naturalLess("A10", "B1"));
+    CHECK(naturalLess("a1", "B1"));      // letters case-insensitive
+    CHECK(naturalLess("9", "10"));
+    CHECK(naturalLess("101", "113B"));
+    CHECK(naturalLess("113", "113B"));   // shorter first
+    CHECK(naturalLess("V07", "V8"));     // leading zeros do not count
+    CHECK_FALSE(naturalLess("C3", "C3"));
+}
+
+TEST_CASE("parking: grouped GA, Airline, Cargo, Mil, Other, each in natural order", "[parking]")
+{
+    std::vector<StartupShape> s(7);
+    s[0].name = "A10"; s[0].use = ParkingUse::Airline;
+    s[1].name = "C1";  s[1].use = ParkingUse::Cargo;
+    s[2].name = "A2";  s[2].use = ParkingUse::Airline;
+    s[3].name = "G7";  s[3].use = ParkingUse::GeneralAviation;
+    s[4].name = "";    s[4].use = ParkingUse::Unknown; s[4].type = aptdat::StartupType::Hangar;
+    s[5].name = "A9";  s[5].use = ParkingUse::Airline;
+    s[6].name = "X";   s[6].use = ParkingUse::Unknown;
+    const auto groups = groupParkings(s);
+    REQUIRE(groups.size() == 4); // no Mil group
+    CHECK(groups[0].use == ParkingUse::GeneralAviation);
+    CHECK(groups[0].indices == std::vector<int>{3});
+    CHECK(groups[1].use == ParkingUse::Airline);
+    CHECK(groups[1].indices == std::vector<int>{2, 5, 0}); // A2, A9, A10
+    CHECK(groups[2].use == ParkingUse::Cargo);
+    CHECK(groups[3].use == ParkingUse::Unknown);
+    CHECK(groups[3].indices == std::vector<int>{4, 6});    // "Hangar" < "X"
+    CHECK(std::string(parkingUseName(ParkingUse::Military)) == "Mil");
+    CHECK(parkingName(s[4]) == "Hangar");
+}

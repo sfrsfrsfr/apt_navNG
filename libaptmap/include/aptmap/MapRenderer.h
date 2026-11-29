@@ -29,6 +29,7 @@ struct MapStyle {
     ImU32 aircraft, aircraftShade, aircraftOutline;  // user aircraft: lit half, shaded half, edge
     ImU32 traffic, trafficShade, trafficOutline;     // other aircraft, same symbol
     ImU32 trafficAir, trafficAirShade;               // other aircraft in the air (lighter)
+    ImU32 route, routeOutline;                       // planned taxi route
     ImU32 labelBackground, labelText, runwayLabelText;  // parking names use parkingColour()
     ImU32 compassNorth, compassNorthShade, compassSouth;  // north indicator needle
     float cornerRadius = 0.0f;  // background rounding in px (clipping the map to it is up to the caller)
@@ -51,7 +52,8 @@ struct DrawStats {
 DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &camera, ImVec2 origin, ImVec2 size,
                   const MapLayers &layers, const MapStyle &style,
                   const std::optional<AircraftMarker> &aircraft = std::nullopt,
-                  std::span<const AircraftMarker> traffic = {}, ImFont *font = nullptr, float fontSize = 0.0f);
+                  std::span<const AircraftMarker> traffic = {}, std::span<const Vec2> route = {},
+                  ImFont *font = nullptr, float fontSize = 0.0f);
 
 // Colour of a parking position symbol (by operation type).
 ImU32 parkingColour(const MapStyle &style, ParkingUse use);

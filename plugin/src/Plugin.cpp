@@ -4,6 +4,7 @@
 
 #include "aptdat/AptDatParser.h"
 #include "aptdat/SceneryPacks.h"
+#include "aptmap/TaxiRouter.h"
 
 #include <XPLMDisplay.h>
 #include <XPLMPlugin.h>
@@ -129,6 +130,19 @@ Plugin::Plugin()
         });
     settingsWindow_->setResizingLimits(400, 0, 1200, 0); // width only: the height fits the content
 
+    WindowParams taxiParams = setParams;
+    taxiParams.title = "AptNavNG Taxi Route";
+    const int tw = 380, th = 520;
+    taxiParams.left = (sb.left + sb.right - tw) / 2;
+    taxiParams.right = taxiParams.left + tw;
+    taxiParams.top = (sb.top + sb.bottom + th) / 2;
+    taxiParams.bottom = taxiParams.top - th;
+    taxiRouteWindow_ = std::make_unique<TaxiRouteWindow>(taxiParams);
+    taxiRouteWindow_->setResizingLimits(300, 250, 1000, 1400);
+    taxiRouteWindow_->setSelectionListener([this](Destination d) { map_->setDestination(d); });
+    taxiRouteWindow_->setRoutePlanner([this](Destination d) { return planRoute(d); },
+                                      [this] { map_->setRoute({}); });
+
     // Commands (bind keys to them in X-Plane's keyboard settings)
     auto add = [this](const char *name, const char *desc, Command::Handler h) -> XPLMCommandRef {
         commands_.push_back(std::make_unique<Command>(std::string("aptnavng/") + name, desc, std::move(h)));
@@ -145,6 +159,8 @@ Plugin::Plugin()
                         onBegin([this] { setMapVisible(!map_->isVisible()); }));
     const XPLMCommandRef sizeCmd = add("toggle_size", "AptNavNG: toggle normal/enlarged airport map",
                                        onBegin([this] { setEnlarged(!enlarged_); }));
+    const XPLMCommandRef taxiRouteCmd =
+        add("taxi_route", "AptNavNG: open/close the taxi route window", onBegin([this] { toggleTaxiRoute(); }));
     const XPLMCommandRef settingsCmd =
         add("settings", "AptNavNG: open/close settings", onBegin([this] { toggleSettings(); }));
     struct Snap {
@@ -171,6 +187,7 @@ Plugin::Plugin()
     // "Show airport map" carries a checkmark while the map is visible (updateMenu)
     menuShowMap_ = XPLMAppendMenuItemWithCommand(menu_, "Show airport map", toggleMapCmd_);
     menuEnlarge_ = XPLMAppendMenuItemWithCommand(menu_, "Enlarged map", sizeCmd); // checked while enlarged
+    XPLMAppendMenuItemWithCommand(menu_, "Taxi Route", taxiRouteCmd);
     XPLMAppendMenuItemWithCommand(menu_, "Settings...", settingsCmd);
     updateMenu();
 
@@ -216,6 +233,7 @@ Plugin::~Plugin()
     }
     commands_.clear();
     settingsWindow_.reset();
+    taxiRouteWindow_.reset();
     map_.reset();
 }
 
@@ -229,6 +247,7 @@ void Plugin::disable()
     XPLMScheduleFlightLoop(loop_, 0.0f, 1);
     setMapVisible(false);
     settingsWindow_->setVisible(false);
+    taxiRouteWindow_->setVisible(false);
     updateMenu();
     saveSettingsNow();
 }
@@ -365,6 +384,7 @@ void Plugin::loadAirport(const aptdat::IndexedAirport &entry)
     airport_ = std::move(apt);
     airportIdent_ = entry.ident;
     map_->setAirport(&geometry_, airport_->ident + "  " + airport_->name);
+    taxiRouteWindow_->setAirport(&geometry_, airport_->ident + "  " + airport_->name); // clears the destination
     map_->setMessage("");
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     log::write("airport " + entry.ident + " loaded in " + std::to_string(ms) + " ms");
@@ -391,6 +411,27 @@ void Plugin::setEnlarged(bool enlarged)
         setMapVisible(true); // the toggle also opens a hidden map
     }
     updateMenu();
+}
+
+aptmap::TaxiRoute Plugin::planRoute(Destination destination)
+{
+    aptmap::TaxiRoute route;
+    const auto aircraft = readAircraft();
+    if (!airport_ || !aircraft || !destination.valid(geometry_)) {
+        route.error = "No airport, aircraft position or destination.";
+        return route;
+    }
+    const auto from = geometry_.projection.toLocal(aircraft->position);
+    route = aptmap::planTaxiRoute(*airport_, geometry_, from, destination.position(geometry_));
+    map_->setRoute(route.ok ? route.points : std::vector<aptmap::Vec2>{});
+    log::write(airportIdent_ + ": route to " + destination.name(geometry_) + ": " +
+               (route.ok ? std::to_string(static_cast<int>(route.lengthM)) + " m" : route.error));
+    return route;
+}
+
+void Plugin::toggleTaxiRoute()
+{
+    taxiRouteWindow_->setVisible(!taxiRouteWindow_->isVisible());
 }
 
 void Plugin::toggleSettings()

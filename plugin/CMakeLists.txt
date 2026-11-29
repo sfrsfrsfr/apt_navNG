@@ -14,6 +14,7 @@ add_library(aptnav_plugin MODULE
     src/PluginMain.cpp
     src/Settings.cpp
     src/SettingsWindow.cpp
+    src/TaxiRouteWindow.cpp
     src/Traffic.cpp
 )
 
