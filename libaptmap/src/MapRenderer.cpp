@@ -369,7 +369,20 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
                 continue;
             }
             const ImU32 col = e.isRunway ? st.taxiEdgeRunway : e.inActiveZone ? st.taxiEdgeActive : st.taxiEdge;
-            dl.AddLine(x(e.a), x(e.b), col, 1.5f);
+            const ImVec2 pa = x(e.a), pb = x(e.b);
+            dl.AddLine(pa, pb, col, 1.5f);
+            // One-way: arrowhead at the middle, pointing the allowed way (a -> b),
+            // on segments long enough on screen to carry it
+            const float dx = pb.x - pa.x, dy = pb.y - pa.y, len = std::sqrt(dx * dx + dy * dy);
+            if (e.oneWay && len >= 18.0f) {
+                const ImVec2 f{dx / len, dy / len}, s{-f.y, f.x};
+                const ImVec2 m{(pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f};
+                constexpr float kLen = 9.0f, kHalfWidth = 4.5f;
+                const ImVec2 tip{m.x + f.x * kLen * 0.5f, m.y + f.y * kLen * 0.5f};
+                const ImVec2 l{m.x - f.x * kLen * 0.5f + s.x * kHalfWidth, m.y - f.y * kLen * 0.5f + s.y * kHalfWidth};
+                const ImVec2 r{m.x - f.x * kLen * 0.5f - s.x * kHalfWidth, m.y - f.y * kLen * 0.5f - s.y * kHalfWidth};
+                dl.AddTriangleFilled(tip, l, r, col | IM_COL32_A_MASK);
+            }
         }
     }
 
