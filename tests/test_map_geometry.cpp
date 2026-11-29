@@ -70,6 +70,15 @@ TEST_CASE("classification of surfaces and line types", "[map]")
     CHECK(classifyLine(6) == LineClass::OtherHold);
     CHECK(classifyLine(22) == LineClass::White);
     CHECK(classifyLine(2) == LineClass::Other);
+    // Wide variants like their normal-width lines
+    CHECK(classifyLine(10) == LineClass::Centreline);
+    CHECK(classifyLine(60) == LineClass::Centreline);
+    CHECK(classifyLine(11) == LineClass::Centreline);
+    CHECK(classifyLine(12) == LineClass::RunwayHold);
+    CHECK(classifyLine(62) == LineClass::RunwayHold);
+    CHECK(classifyLine(13) == LineClass::OtherHold);
+    CHECK(classifyLine(14) == LineClass::OtherHold);
+    CHECK(classifyLine(64) == LineClass::OtherHold);
     CHECK(classifyLine(30) == LineClass::Red);
     CHECK(classifyLine(82) == LineClass::Red);
     CHECK(classifyLine(40) == LineClass::Orange);

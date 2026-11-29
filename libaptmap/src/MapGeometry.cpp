@@ -33,16 +33,22 @@ SurfaceClass classifySurface(int code)
 LineClass classifyLine(int t)
 {
     switch (t) {
+    // Wide variants (10-14, 60-64: "*_wide.lin") like their normal-width lines
     case 1:  case 51:            // taxiway centreline
+    case 10: case 60:            //   wide
     case 7:  case 57:            // centreline in ILS critical area
+    case 11: case 61:            //   wide
         return LineClass::Centreline;
     case 3:  case 53:            // taxiway edge (double solid)
     case 19:                     // wide yellow
         return LineClass::Edge;
     case 4:  case 54:            // runway hold position
+    case 12: case 62:            //   wide
         return LineClass::RunwayHold;
     case 5:  case 55:            // other hold position
+    case 13: case 63:            //   wide
     case 6:  case 56:            // ILS hold position
+    case 14: case 64:            //   wide
         return LineClass::OtherHold;
     case 30: case 31: case 32: case 80: case 81: case 82: // red (solid, dashed, wide)
         return LineClass::Red;
