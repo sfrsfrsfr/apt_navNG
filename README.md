@@ -137,6 +137,12 @@ Commands (assign keys in X-Plane's keyboard settings):
 | `aptnavng/snap_middle_left` / `_centre` / `_middle_right` | Snap the map to the left edge / centre / right edge |
 | `aptnavng/snap_bottom_left` / `_bottom_middle` / `_bottom_right` | Snap the map to the bottom edge |
 
+Drawing cost: painted lines are flattened every 2 m; for zoomed-out views each
+line also has simplified copies (Douglas-Peucker, 0.5 / 1.5 / 4 m, built at
+load in 1-3 ms) and the coarsest one within half a pixel is drawn. Enlarged
+map (1536x1152, `map-bench`-style measurement): EDDF 0.69 -> 0.42 ms per frame,
+LFPG 1.15 -> 0.77 ms.
+
 ### Testing without X-Plane (Linux)
 
 `xplm-harness` loads the built `.xpl`, provides the XPLM functions it uses on

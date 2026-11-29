@@ -68,7 +68,21 @@ struct LineShape {
     bool              taxi = false;           // taxiway marking (isTaxiLine): "Taxi lines" layer, else "Other lines"
     std::vector<Vec2> points;                 // polyline; closed rings repeat the first point
     Bounds            bounds;
+    // Simplified copies for drawing zoomed out (Douglas-Peucker with
+    // kLineLodToleranceM[i]); pick one with linePointsFor().
+    std::array<std::vector<Vec2>, 3> simplified;
 };
+
+// Tolerances (m) of LineShape::simplified: a copy deviates at most this much.
+inline constexpr std::array<float, 3> kLineLodToleranceM{0.5f, 1.5f, 4.0f};
+
+// Polyline with every point whose removal moves the line by more than
+// `toleranceM` kept (Douglas-Peucker); first and last point always kept.
+std::vector<Vec2> simplifyPolyline(const std::vector<Vec2> &points, float toleranceM);
+
+// The points to draw a line with at `metresPerPixel`: the coarsest
+// simplified copy that stays within half a pixel, else the full line.
+const std::vector<Vec2> &linePointsFor(const LineShape &line, double metresPerPixel);
 
 // Taxiway edge lights along a painted line or pavement edge (apt.dat light
 // codes 102 = blue, 106 = red).

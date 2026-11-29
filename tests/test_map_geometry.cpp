@@ -6,6 +6,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace aptmap;
@@ -541,4 +542,51 @@ TEST_CASE("geometry: shape bounds and coarse pavement mesh", "[map]")
     CHECK(g.contentBounds.max.y < 305.0f);
     CHECK(g.bounds.contains(g.contentBounds.min));
     CHECK(g.bounds.contains(g.contentBounds.max));
+}
+
+TEST_CASE("geometry: simplified lines for drawing zoomed out", "[map]")
+{
+    // Straight line with many points: two remain
+    std::vector<Vec2> straight;
+    for (int i = 0; i <= 100; ++i) {
+        straight.push_back({static_cast<float>(i) * 2.0f, 0.0f});
+    }
+    CHECK(simplifyPolyline(straight, 0.5f).size() == 2);
+
+    // Arc of radius 100 m in 2 m steps: within the tolerance of the original
+    std::vector<Vec2> arc;
+    for (int i = 0; i <= 157; ++i) {
+        const double a = i * 0.01; // ~1.57 rad = quarter circle
+        arc.push_back({static_cast<float>(100 * std::cos(a)), static_cast<float>(100 * std::sin(a))});
+    }
+    for (const float tol : kLineLodToleranceM) {
+        const auto s = simplifyPolyline(arc, tol);
+        CHECK(s.size() < arc.size());
+        CHECK(length(s.front() - arc.front()) == 0.0f);
+        CHECK(length(s.back() - arc.back()) == 0.0f);
+        // Every original point within tol (+ float slack) of the simplified line
+        for (const Vec2 p : arc) {
+            float best = 1e9f;
+            for (std::size_t k = 0; k + 1 < s.size(); ++k) {
+                const Vec2 d = s[k + 1] - s[k];
+                const float len2 = d.x * d.x + d.y * d.y;
+                const float t = std::clamp(((p.x - s[k].x) * d.x + (p.y - s[k].y) * d.y) / len2, 0.0f, 1.0f);
+                best = std::min(best, length(p - (s[k] + d * t)));
+            }
+            CHECK(best <= tol + 1e-3f);
+        }
+    }
+
+    // Level choice: the coarsest within half a pixel
+    LineShape line;
+    line.points = arc;
+    for (std::size_t i = 0; i < kLineLodToleranceM.size(); ++i) {
+        line.simplified[i] = simplifyPolyline(arc, kLineLodToleranceM[i]);
+    }
+    CHECK(&linePointsFor(line, 0.5) == &line.points);         // 0.25 m allowed: full line
+    CHECK(&linePointsFor(line, 1.0) == &line.simplified[0]);  // 0.5 m
+    CHECK(&linePointsFor(line, 3.0) == &line.simplified[1]);  // 1.5 m
+    CHECK(&linePointsFor(line, 10.0) == &line.simplified[2]); // 5 m allowed: 4 m level
+    CHECK(line.simplified[2].size() <= line.simplified[1].size());
+    CHECK(line.simplified[1].size() <= line.simplified[0].size());
 }

@@ -145,6 +145,57 @@ std::vector<Vec2> convexHull(std::vector<Vec2> points)
     return hull;
 }
 
+std::vector<Vec2> simplifyPolyline(const std::vector<Vec2> &p, float tol)
+{
+    if (p.size() < 3) {
+        return p;
+    }
+    std::vector<char> keep(p.size(), 0);
+    keep.front() = keep.back() = 1;
+    // Iterative Douglas-Peucker: ranges still to split
+    std::vector<std::pair<std::size_t, std::size_t>> stack{{0, p.size() - 1}};
+    while (!stack.empty()) {
+        const auto [a, b] = stack.back();
+        stack.pop_back();
+        const Vec2 d = p[b] - p[a];
+        const float len = length(d);
+        float best = tol;
+        std::size_t bi = 0;
+        for (std::size_t k = a + 1; k < b; ++k) {
+            const Vec2 v = p[k] - p[a];
+            // Distance to the chord (to point a if the ends coincide, e.g. closed rings)
+            const float dist = len > 1e-6f ? std::abs(v.x * d.y - v.y * d.x) / len : length(v);
+            if (dist > best) {
+                best = dist;
+                bi = k;
+            }
+        }
+        if (bi != 0) {
+            keep[bi] = 1;
+            stack.emplace_back(a, bi);
+            stack.emplace_back(bi, b);
+        }
+    }
+    std::vector<Vec2> out;
+    for (std::size_t k = 0; k < p.size(); ++k) {
+        if (keep[k]) {
+            out.push_back(p[k]);
+        }
+    }
+    return out;
+}
+
+const std::vector<Vec2> &linePointsFor(const LineShape &line, double metresPerPixel)
+{
+    const double allowed = metresPerPixel * 0.5; // half a pixel
+    for (std::size_t i = kLineLodToleranceM.size(); i-- > 0;) {
+        if (kLineLodToleranceM[i] <= allowed && !line.simplified[i].empty()) {
+            return line.simplified[i];
+        }
+    }
+    return line.points;
+}
+
 namespace {
 
 Bounds boundsOf(const std::vector<Vec2> &pts)
@@ -218,6 +269,9 @@ struct Builder {
         auto flush = [&] {
             if (open && cur.points.size() >= 2) {
                 cur.bounds = boundsOf(cur.points);
+                for (std::size_t i = 0; i < kLineLodToleranceM.size(); ++i) {
+                    cur.simplified[i] = simplifyPolyline(cur.points, kLineLodToleranceM[i]); // from the full line: errors do not add up
+                }
                 g.lines.push_back(std::move(cur));
             }
             cur = {};

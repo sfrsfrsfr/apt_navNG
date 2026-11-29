@@ -332,7 +332,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const bool hold = l.cls == LineClass::RunwayHold || l.cls == LineClass::OtherHold;
             const float minPx = hold ? 1.5f : 1.0f + std::clamp((l.widthM - 0.2f) / 0.9f, 0.0f, 1.0f);
             const float metres = hold ? std::max(l.widthM, 1.5f) : l.widthM;
-            polyline(dl, buf, l.points, x, lineColour(l.cls, st), px(metres, minPx, 8.0f));
+            polyline(dl, buf, linePointsFor(l, mpp), x, lineColour(l.cls, st), px(metres, minPx, 8.0f));
         }
     }
 
