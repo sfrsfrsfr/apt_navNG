@@ -51,7 +51,13 @@ private:
     void select(Destination d);
     void resetRoute();
     void manualRouteEdited();
-    void clearManualRoute() { manualText_[0] = '\0'; }
+    // Empties the entry; also a new field, so an active one does not keep (and
+    // write back) its own copy of the old text
+    void clearManualRoute()
+    {
+        manualText_[0] = '\0';
+        ++manualField_;
+    }
     void drawRunways(const aptmap::MapStyle &style);
     void drawParkings(const aptmap::MapStyle &style);
     // Selectable row: a click selects it (or deselects it if selected).
@@ -68,6 +74,7 @@ private:
     std::function<void()>             clearRoute_;
     std::function<aptmap::TaxiRoute(const aptmap::ManualRouteSpec &)> manualPlanner_;
     char                              manualText_[256] = {};
+    int                               manualField_ = 0; // id of the entry field (clearManualRoute)
     std::optional<aptmap::TaxiRoute>  route_;      // last "Plan route" / manual route result (also errors)
 };
 

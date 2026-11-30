@@ -3,6 +3,7 @@
 #include "Gl.h"
 
 #include <imgui.h>
+#include <imgui_internal.h> // ClearActiveID
 #include <imgui_impl_opengl2.h>
 
 #include <XPLMGraphics.h>
@@ -187,11 +188,20 @@ int ImGuiXpWindow::wheelCb(XPLMWindowID, int, int, int wheel, int clicks, void *
 void ImGuiXpWindow::keyCb(XPLMWindowID, char key, XPLMKeyFlags flags, char vkey, void *ref, int losingFocus)
 {
     auto *self = static_cast<ImGuiXpWindow *>(ref);
-    if (!self->input_ || losingFocus) {
+    if (!self->input_) {
         return;
     }
+    ImGuiContext *previous = ImGui::GetCurrentContext();
     ImGui::SetCurrentContext(self->ctx_);
     ImGuiIO &io = ImGui::GetIO();
+    if (losingFocus) {
+        // Someone else (e.g. X-Plane's own UI) takes the keys: release held
+        // keys and end text input, so this window does not take the focus back
+        io.AddFocusEvent(false);
+        self->focusLost_ = true;
+        ImGui::SetCurrentContext(previous);
+        return;
+    }
     const bool down = (flags & xplm_DownFlag) != 0;
     const bool up = (flags & xplm_UpFlag) != 0;
     io.AddKeyEvent(ImGuiMod_Shift, (flags & xplm_ShiftFlag) != 0);
@@ -206,6 +216,7 @@ void ImGuiXpWindow::keyCb(XPLMWindowID, char key, XPLMKeyFlags flags, char vkey,
     if (down && k == ImGuiKey_None && ch >= 32 && ch != 127) {
         io.AddInputCharacter(ch);
     }
+    ImGui::SetCurrentContext(previous);
 }
 
 XPLMCursorStatus ImGuiXpWindow::cursorCb(XPLMWindowID, int x, int y, void *ref)
@@ -285,6 +296,10 @@ void ImGuiXpWindow::draw()
     }
 
     ImGui::NewFrame();
+    if (focusLost_) {
+        focusLost_ = false;
+        ImGui::ClearActiveID(); // the text field loses its edit state (click it to type again)
+    }
     fitHeight_ = 0.0f;
     buildUi();
     ImGui::Render();
@@ -292,11 +307,14 @@ void ImGuiXpWindow::draw()
     applyFitHeight(l, t, r, b);
 
     if (input_) {
-        // Keyboard focus only while a text field wants it, so the sim keeps its keys otherwise
+        // Keyboard focus only while a text field wants it, so the sim keeps its
+        // keys otherwise. As of this frame (io.WantTextInput is the previous
+        // one's: a field just ended by focusLost_ would take the focus back)
+        const bool wantsText = ImGui::GetCurrentContext()->WantTextInputNextFrame == 1;
         const bool hasFocus = XPLMHasKeyboardFocus(window_) != 0;
-        if (io.WantTextInput && !hasFocus) {
+        if (wantsText && !hasFocus) {
             XPLMTakeKeyboardFocus(window_);
-        } else if (!io.WantTextInput && hasFocus) {
+        } else if (!wantsText && hasFocus) {
             XPLMTakeKeyboardFocus(nullptr);
         }
     }

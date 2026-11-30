@@ -212,10 +212,12 @@ void TaxiRouteWindow::buildUi()
 
     // Manual route: taxiways in order, then the destination
     ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::PushID(manualField_);
     if (ImGui::InputTextWithHint("##manual", "Manual: taxiways, then destination (A, B, 606)", manualText_,
                                  sizeof manualText_)) {
         manualRouteEdited();
     }
+    ImGui::PopID();
     if (route_) {
         aptmap::drawRouteSummary(*route_);
     }

@@ -79,6 +79,7 @@ private:
     XPLMWindowID  window_ = nullptr;
     ImGuiContext *ctx_ = nullptr;
     bool          input_ = false;
+    bool          focusLost_ = false; // X-Plane took the keyboard focus: end text input next frame
     float         lastTime_ = 0.0f;
     float         cornerRadius_ = 0.0f;
     bool          noStencilLogged_ = false;

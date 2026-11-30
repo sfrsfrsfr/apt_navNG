@@ -66,6 +66,7 @@ struct Window {
 };
 std::vector<std::unique_ptr<Window>> g_windows;
 void *g_keyFocus = nullptr;
+Window g_simUiWindow; // stands for X-Plane's own UI holding the keyboard focus
 
 struct Loop {
     XPLMCreateFlightLoop_t p{};
@@ -492,14 +493,34 @@ void clickWindow(GLFWwindow *win, Window &w, int x, int y)
     drawFrame(win);
 }
 
-// Types `text` into the window (character keys, one frame each).
-void typeText(GLFWwindow *win, Window &w, const std::string &text)
+// Types `text` (character keys, one frame each). Like X-Plane, the keys go
+// to the window with keyboard focus only (none: to the sim, i.e. lost).
+// Returns false if any key went nowhere.
+bool typeText(GLFWwindow *win, const std::string &text)
 {
+    bool all = true;
     for (const char c : text) {
-        w.p.handleKeyFunc(&w, c, xplm_DownFlag, 0, w.p.refcon, 0);
-        w.p.handleKeyFunc(&w, c, xplm_UpFlag, 0, w.p.refcon, 0);
+        auto *w = static_cast<Window *>(g_keyFocus);
+        if (w && w != &g_simUiWindow) {
+            w->p.handleKeyFunc(w, c, xplm_DownFlag, 0, w->p.refcon, 0);
+            w->p.handleKeyFunc(w, c, xplm_UpFlag, 0, w->p.refcon, 0);
+        } else {
+            all = false;
+        }
         drawFrame(win);
     }
+    return all;
+}
+
+// X-Plane's own UI (e.g. the flight configuration used to relocate) takes the
+// keyboard focus: the window that had it is told it is losing it.
+void simUiTakesFocus()
+{
+    auto *w = static_cast<Window *>(g_keyFocus);
+    if (w && w != &g_simUiWindow) {
+        w->p.handleKeyFunc(w, 0, 0, 0, w->p.refcon, 1);
+    }
+    g_keyFocus = &g_simUiWindow;
 }
 
 bool screenshot(GLFWwindow *win, const std::string &file)
@@ -940,12 +961,12 @@ int main(int argc, char **argv)
             lat = 48.3535740; // on E1 / C3, as planFromTaxiway
             lon = 11.7815940;
             clickWindow(win, tw, 200, kTaxiManualY);
-            typeText(win, tw, "E1, C1, N1, N");
+            expect(typeText(win, "E1, C1, N1, N"), "manual route: the entry field takes the keyboard focus");
             drawFrame(win); // the map is drawn before the taxi route window: one frame behind
             const std::size_t preview = routePixels(readPixels(win, w, h));
             screenshot(win, g_work + "/4a_manual_preview.ppm");
             expect(preview > 500, "manual route: typed taxiways drawn, N whole (" + std::to_string(preview) + " pixels)");
-            typeText(win, tw, ", 08l");
+            typeText(win, ", 08l");
             lat = lat0;
             lon = lon0;
         }
@@ -1091,8 +1112,18 @@ int main(int argc, char **argv)
 
     {
         // Relocation in the sim (new airport, same aircraft): the Taxi Route
-        // window lists the new airport and "Plan route" works there
+        // window lists the new airport and "Plan route" works there. Before,
+        // a manual route is typed at EDDM and left in the field (it keeps the
+        // keyboard focus), then X-Plane's UI takes the focus to relocate.
         Window &tw = *g_windows[2];
+        press("aptnavng/taxi_route");
+        drawFrame(win);
+        clickWindow(win, tw, 200, kTaxiManualY);
+        expect(typeText(win, "581"), "before relocating: manual route typed at EDDM");
+        simUiTakesFocus();
+        drawFrame(win);
+        drawFrame(win);
+        expect(g_keyFocus == &g_simUiWindow, "the taxi route window leaves the keyboard focus to X-Plane's UI");
         ref("sim/flightmodel/position/latitude").value = 48.6898;  // EDDS
         ref("sim/flightmodel/position/longitude").value = 9.2220;
         ref("sim/flightmodel/failures/onground_any").value = 1;
@@ -1108,7 +1139,9 @@ int main(int argc, char **argv)
             std::this_thread::sleep_for(std::chrono::milliseconds(20));
         }
         expect(loadedEdds(), "relocation: EDDS loaded");
-        press("aptnavng/taxi_route");
+        if (g_keyFocus == &g_simUiWindow) {
+            g_keyFocus = nullptr; // X-Plane's UI closed: keys to the sim again
+        }
         drawFrame(win);
         drawFrame(win);
         screenshot(win, g_work + "/5_relocated_taxi_route.ppm");
@@ -1120,6 +1153,13 @@ int main(int argc, char **argv)
         const bool planned = std::any_of(g_log.begin(), g_log.end(),
                                          [](const std::string &l) { return l.find("EDDS: route to RWY") != std::string::npos; });
         expect(planned, "relocation: 'Plan route' works at the new airport");
+        // A manual route can be typed at the new airport too
+        clickWindow(win, tw, 200, kTaxiManualY);
+        const bool typed = typeText(win, "rwy 25");
+        drawFrame(win);
+        expect(typed && std::any_of(g_log.begin(), g_log.end(),
+                                    [](const std::string &l) { return l.find("EDDS: route to RWY 25 (manual") != std::string::npos; }),
+               "relocation: a manual route can be typed at the new airport");
         press("aptnavng/taxi_route");
     }
 
