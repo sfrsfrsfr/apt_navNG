@@ -52,6 +52,7 @@ void TaxiRouteWindow::setAirport(const aptmap::MapGeometry *geometry, std::strin
     title_ = std::move(title);
     groups_.clear();
     runwayEnds_.clear();
+    clearManualRoute();
     if (geometry) {
         groups_ = aptmap::groupParkings(geometry->startups);
         runwayEnds_ = aptmap::sortedRunwayEnds(*geometry);
@@ -69,6 +70,7 @@ void TaxiRouteWindow::resetRoute()
 
 void TaxiRouteWindow::select(Destination d)
 {
+    clearManualRoute(); // the destination chosen otherwise
     if (d == selected_) {
         return;
     }
@@ -76,6 +78,24 @@ void TaxiRouteWindow::select(Destination d)
     resetRoute(); // a route belongs to its destination
     if (listener_) {
         listener_(d);
+    }
+}
+
+void TaxiRouteWindow::manualRouteEdited()
+{
+    const aptmap::ManualRouteSpec spec = aptmap::parseManualRoute(*geometry_, manualText_);
+    if (spec.taxiways.empty() && !spec.destination && spec.unknown.empty() && spec.incomplete.empty()) {
+        resetRoute(); // emptied
+        return;
+    }
+    if (spec.destination != selected_) {
+        selected_ = spec.destination; // the typed one (or none yet), marked on the map
+        if (listener_) {
+            listener_(selected_);
+        }
+    }
+    if (manualPlanner_) {
+        route_ = manualPlanner_(spec);
     }
 }
 
@@ -178,14 +198,23 @@ void TaxiRouteWindow::buildUi()
     // Route from the aircraft to the destination
     ImGui::BeginDisabled(!selected_ || !planner_);
     if (ImGui::Button("Plan route")) {
+        clearManualRoute();
         route_ = planner_(selected_);
     }
     ImGui::EndDisabled();
     if (route_ && route_->ok) {
         ImGui::SameLine();
         if (ImGui::SmallButton("Clear route")) {
+            clearManualRoute();
             resetRoute();
         }
+    }
+
+    // Manual route: taxiways in order, then the destination
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputTextWithHint("##manual", "Manual: taxiways, then destination (A, B, 606)", manualText_,
+                                 sizeof manualText_)) {
+        manualRouteEdited();
     }
     if (route_) {
         aptmap::drawRouteSummary(*route_);

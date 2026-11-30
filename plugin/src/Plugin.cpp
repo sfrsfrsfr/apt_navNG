@@ -142,7 +142,8 @@ Plugin::Plugin()
     taxiRouteWindow_->setResizingLimits(300, 250, 1000, 1400);
     taxiRouteWindow_->setSelectionListener([this](Destination d) { map_->setDestination(d); });
     taxiRouteWindow_->setRoutePlanner([this](Destination d) { return planRoute(d); },
-                                      [this] { map_->setRoute({}); });
+                                      [this] { map_->setRoute({}, {}); });
+    taxiRouteWindow_->setManualRoutePlanner([this](const aptmap::ManualRouteSpec &s) { return planManualRoute(s); });
 
     // Commands (bind keys to them in X-Plane's keyboard settings)
     auto add = [this](const char *name, const char *desc, Command::Handler h) -> XPLMCommandRef {
@@ -414,23 +415,64 @@ void Plugin::setEnlarged(bool enlarged)
     updateMenu();
 }
 
-aptmap::TaxiRoute Plugin::planRoute(Destination destination)
+std::optional<aptmap::Vec2> Plugin::routeStart(aptmap::TaxiRoute &route, aptmap::RouteOptions &options)
 {
-    aptmap::TaxiRoute route;
     const auto aircraft = readAircraft();
-    if (!airport_ || !aircraft || !destination.valid(geometry_)) {
-        route.error = "No airport, aircraft position or destination.";
-        return route;
+    if (!airport_ || !aircraft) {
+        route.error = "No airport or aircraft position.";
+        return std::nullopt;
     }
     // Aircraft size class from its wingspan (TCAS wake data, slot 0 = user aircraft)
-    aptmap::RouteOptions options;
     float span = 0.0f;
     if (wingSpanRef_ && XPLMGetDatavf(wingSpanRef_, &span, 0, 1) == 1) {
         options.aircraftClass = aptmap::sizeClassForWingspan(span);
     }
-    const auto from = geometry_.projection.toLocal(aircraft->position);
-    route = aptmap::planTaxiRouteTo(*airport_, geometry_, from, destination, options); // + stand size warning
-    map_->setRoute(route.ok ? route.points : std::vector<aptmap::Vec2>{});
+    return geometry_.projection.toLocal(aircraft->position);
+}
+
+aptmap::TaxiRoute Plugin::planRoute(Destination destination)
+{
+    aptmap::TaxiRoute route;
+    aptmap::RouteOptions options;
+    const auto from = routeStart(route, options);
+    if (!from || !destination.valid(geometry_)) {
+        route.error = from ? "No destination." : route.error;
+        map_->setRoute({}, {});
+        return route;
+    }
+    route = aptmap::planTaxiRouteTo(*airport_, geometry_, *from, destination, options); // + stand size warning
+    showRoute(route, destination.name(geometry_), options);
+    return route;
+}
+
+aptmap::TaxiRoute Plugin::planManualRoute(const aptmap::ManualRouteSpec &spec)
+{
+    aptmap::TaxiRoute route;
+    aptmap::RouteOptions options;
+    const auto from = routeStart(route, options);
+    if (!from) {
+        map_->setRoute({}, {});
+        return route;
+    }
+    route = aptmap::planManualRoute(*airport_, geometry_, *from, spec, options);
+    // Logged only with a destination (it is planned on every key stroke)
+    if (spec.destination) {
+        std::string via;
+        for (const auto &t : spec.taxiways) {
+            via += (via.empty() ? "via " : ", ") + t;
+        }
+        showRoute(route, (spec.destination ? spec.destination.name(geometry_) : std::string("?")) + " (manual" +
+                             (via.empty() ? "" : ", " + via) + ")",
+                  options);
+    } else {
+        map_->setRoute(route.ok ? route.points : std::vector<aptmap::Vec2>{}, route.openTaxiway);
+    }
+    return route;
+}
+
+void Plugin::showRoute(const aptmap::TaxiRoute &route, const std::string &to, const aptmap::RouteOptions &options)
+{
+    map_->setRoute(route.ok ? route.points : std::vector<aptmap::Vec2>{}, route.openTaxiway);
     const std::string cls = options.aircraftClass ? std::string(" (class ") + options.aircraftClass + ")" : "";
     std::string notes;
     if (!route.narrowTaxiways.empty()) {
@@ -439,9 +481,8 @@ aptmap::TaxiRoute Plugin::planRoute(Destination destination)
     for (const auto &w : route.warnings) {
         notes += "; " + w;
     }
-    log::write(airportIdent_ + ": route to " + destination.name(geometry_) + cls + ": " +
+    log::write(airportIdent_ + ": route to " + to + cls + ": " +
                (route.ok ? std::to_string(static_cast<int>(route.lengthM)) + " m" + notes : route.error));
-    return route;
 }
 
 void Plugin::toggleTaxiRoute()

@@ -228,6 +228,7 @@ private:
 DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec2 origin, ImVec2 size,
                   const MapLayers &layers, const MapStyle &st, const std::optional<AircraftMarker> &aircraft,
                   std::span<const AircraftMarker> traffic, std::span<const Vec2> route,
+                  std::span<const Vec2> openTaxiway,
                   ImFont *font, float fontSize)
 {
     if (!font) {
@@ -466,6 +467,17 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImVec2 p = x(s.pos);
             labels.place({p.x, p.y + fontSize * 1.1f}, s.name, parkingColour(st, s.use));
         }
+    }
+
+    // Manual route being entered: its last taxiway, whole (TaxiRoute::openTaxiway)
+    for (std::size_t i = 0; i + 1 < openTaxiway.size(); i += 2) {
+        dl.AddLine(x(openTaxiway[i]), x(openTaxiway[i + 1]), st.routeOutline, 7.0f);
+    }
+    for (std::size_t i = 0; i + 1 < openTaxiway.size(); i += 2) {
+        const ImVec2 a = x(openTaxiway[i]), b = x(openTaxiway[i + 1]);
+        dl.AddLine(a, b, st.route, 4.0f);
+        dl.AddCircleFilled(a, 2.0f, st.route, 8); // round joints
+        dl.AddCircleFilled(b, 2.0f, st.route, 8);
     }
 
     // Planned taxi route: above the map and its labels, below the aircraft

@@ -55,7 +55,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &cam
                   const MapLayers &layers, const MapStyle &style,
                   const std::optional<AircraftMarker> &aircraft = std::nullopt,
                   std::span<const AircraftMarker> traffic = {}, std::span<const Vec2> route = {},
-                  ImFont *font = nullptr, float fontSize = 0.0f);
+                  std::span<const Vec2> openTaxiway = {}, ImFont *font = nullptr, float fontSize = 0.0f);
 
 // Colour of a parking position symbol (by operation type).
 ImU32 parkingColour(const MapStyle &style, ParkingUse use);

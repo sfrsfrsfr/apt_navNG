@@ -55,6 +55,9 @@ private:
     void toggleSettings();
     void toggleTaxiRoute();
     aptmap::TaxiRoute planRoute(Destination destination);
+    aptmap::TaxiRoute planManualRoute(const aptmap::ManualRouteSpec &spec);
+    std::optional<aptmap::Vec2> routeStart(aptmap::TaxiRoute &route, aptmap::RouteOptions &options);
+    void showRoute(const aptmap::TaxiRoute &route, const std::string &to, const aptmap::RouteOptions &options);
     void snapWindow(SnapPosition where);
     void applyWindowGeometry();   // settings (+ enlarged state) -> X-Plane window, clamped to the screen
     void settingsChanged();

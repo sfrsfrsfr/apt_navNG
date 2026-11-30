@@ -4,7 +4,9 @@
 // command: the current airport's runway ends and parking positions (grouped
 // by operation type: GA, Airline, Cargo, Mil, other), one of which can be
 // selected as the destination; "Plan route" plans a route to it from the
-// aircraft. Selection and route are reported to listeners (shown on the map).
+// aircraft. A manual route is entered as taxiways and destination ("S, S2,
+// 606") and planned as it is typed. Selection and route are reported to
+// listeners (shown on the map).
 
 #include "ImGuiXpWindow.h"
 
@@ -38,11 +40,18 @@ public:
         planner_ = std::move(plan);
         clearRoute_ = std::move(clear);
     }
+    // Manual route: planned (and shown on the map) on every edit.
+    void setManualRoutePlanner(std::function<aptmap::TaxiRoute(const aptmap::ManualRouteSpec &)> plan)
+    {
+        manualPlanner_ = std::move(plan);
+    }
 
 private:
     void buildUi() override;
     void select(Destination d);
     void resetRoute();
+    void manualRouteEdited();
+    void clearManualRoute() { manualText_[0] = '\0'; }
     void drawRunways(const aptmap::MapStyle &style);
     void drawParkings(const aptmap::MapStyle &style);
     // Selectable row: a click selects it (or deselects it if selected).
@@ -57,7 +66,9 @@ private:
     std::function<void(Destination)>  listener_;
     std::function<aptmap::TaxiRoute(Destination)> planner_;
     std::function<void()>             clearRoute_;
-    std::optional<aptmap::TaxiRoute>  route_;      // last "Plan route" result (also errors)
+    std::function<aptmap::TaxiRoute(const aptmap::ManualRouteSpec &)> manualPlanner_;
+    char                              manualText_[256] = {};
+    std::optional<aptmap::TaxiRoute>  route_;      // last "Plan route" / manual route result (also errors)
 };
 
 } // namespace aptnav

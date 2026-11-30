@@ -8,7 +8,9 @@
 #include "aptmap/MapSymbols.h"
 
 #include <algorithm>
+#include <cctype>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace aptmap {
@@ -65,6 +67,41 @@ inline std::vector<Destination> sortedRunwayEnds(const MapGeometry &g)
     std::stable_sort(ends.begin(), ends.end(),
                      [&](const Destination &a, const Destination &b) { return naturalLess(a.name(g), b.name(g)); });
     return ends;
+}
+
+// Case-insensitive (ASCII) comparison.
+inline bool equalsIgnoreCase(std::string_view a, std::string_view b)
+{
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+// Runway end ("08L", "RWY 08L", "Runway 08L") or parking position (its
+// list name, see parkingName) of `g` named `text`, case-insensitively;
+// a runway end wins. None if there is none.
+inline Destination findDestination(const MapGeometry &g, std::string_view text)
+{
+    std::string_view rwy = text;
+    for (const std::string_view prefix : {"runway ", "rwy "}) {
+        if (rwy.size() > prefix.size() && equalsIgnoreCase(rwy.substr(0, prefix.size()), prefix)) {
+            rwy.remove_prefix(prefix.size());
+            break;
+        }
+    }
+    for (std::size_t r = 0; r < g.runways.size(); ++r) {
+        for (int end = 0; end < 2; ++end) {
+            if (equalsIgnoreCase(g.runways[r].names[static_cast<std::size_t>(end)], rwy)) {
+                return Destination::runwayEnd(static_cast<int>(r), end);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < g.startups.size(); ++i) {
+        if (equalsIgnoreCase(parkingName(g.startups[i]), text)) {
+            return Destination::parking(static_cast<int>(i));
+        }
+    }
+    return {};
 }
 
 } // namespace aptmap

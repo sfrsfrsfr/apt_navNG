@@ -319,3 +319,125 @@ TEST_CASE("taxi route: a painted line beside a one-way lane is one-way too", "[r
     REQUIRE(out.ok);
     CHECK(out.lengthM < 150.0);
 }
+
+namespace {
+
+// The square with a stand "Stand 1" east of C and a runway end "09" at A
+std::string squareWithStand(bool bcOneWayBackwards)
+{
+    std::string text = square(bcOneWayBackwards);
+    char rows[512];
+    std::snprintf(rows, sizeof rows,
+                  "100 30 1 0 0.25 0 0 0 09 %.9f %.9f 0 0 0 0 0 0 27 %.9f %.9f 0 0 0 0 0 0\n"
+                  "1300 %.9f %.9f 270 gate jets Stand 1\n",
+                  50 * kM, -300 * kM, 50 * kM, -200 * kM, 100 * kM, 110 * kM);
+    text.insert(text.find("99\n"), rows);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("manual route: parsing taxiways and the destination", "[route]")
+{
+    const Fixture f(squareWithStand(false));
+    REQUIRE(f.geo.startups.size() == 1);
+    auto spec = parseManualRoute(f.geo, " a , B,stand 1 ");
+    CHECK(spec.taxiways == std::vector<std::string>{"A", "B"});
+    CHECK(spec.destination == Destination::parking(0));
+    CHECK(spec.unknown.empty());
+    CHECK(spec.incomplete.empty());
+
+    spec = parseManualRoute(f.geo, "A, X, B, St");
+    CHECK(spec.taxiways == std::vector<std::string>{"A", "B"});
+    CHECK(spec.unknown == std::vector<std::string>{"X"});
+    CHECK(spec.incomplete == "St");
+    CHECK(!spec.destination);
+
+    spec = parseManualRoute(f.geo, "27, C, rwy 09");     // runway taxiway by one of its ends
+    CHECK(spec.taxiways == std::vector<std::string>{"09/27", "C"});
+    CHECK(spec.destination == Destination::runwayEnd(0, 0));
+    CHECK(parseManualRoute(f.geo, "A,").taxiways == std::vector<std::string>{"A"}); // trailing comma
+}
+
+TEST_CASE("manual route: along the entered taxiways to the destination", "[route]")
+{
+    const Fixture f(squareWithStand(false));
+    auto plan = [&](const char *text) { return planManualRoute(f.apt, f.geo, f.at(0, -10), parseManualRoute(f.geo, text)); };
+
+    auto r = plan("A, B, Stand 1");
+    REQUIRE(r.ok);
+    CHECK(r.toDestination);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+    CHECK(r.lengthM == Approx(10 + 200 + 10).margin(0.5));
+    CHECK(r.warnings.empty());
+
+    // The automatic route avoids the runway; a manual one takes it if entered
+    r = plan("09, C, Stand 1");
+    REQUIRE(r.ok);
+    CHECK(r.taxiways == std::vector<std::string>{"09/27", "C"});
+
+    // Taxiways not entered are used to get to the first one, and listed
+    r = plan("B, Stand 1");
+    REQUIRE(r.ok);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+    REQUIRE(r.warnings.size() == 1);
+    CHECK(r.warnings[0].find("Also via A") != std::string::npos);
+}
+
+TEST_CASE("manual route: without a destination yet, up to the last taxiway", "[route]")
+{
+    const Fixture f(squareWithStand(false));
+    auto plan = [&](const char *text) { return planManualRoute(f.apt, f.geo, f.at(0, -10), parseManualRoute(f.geo, text)); };
+
+    auto r = plan("A");
+    REQUIRE(r.ok);
+    CHECK(!r.toDestination);
+    CHECK(length(r.points.back() - f.at(0, 0)) < 0.5); // joins A at its end next to the aircraft
+    REQUIRE(r.openTaxiway.size() == 2);                // all of A
+
+    r = plan("A, B, Sta");
+    REQUIRE(r.ok);
+    CHECK(length(r.points.back() - f.at(100, 0)) < 0.5); // along A to where B begins
+    CHECK(r.taxiways == std::vector<std::string>{"A"});
+    CHECK(r.openTaxiway.size() == 2);
+    REQUIRE(r.warnings.size() == 1); // "Sta" names nothing (yet)
+}
+
+TEST_CASE("manual route: gaps between the entered taxiways are filled", "[route]")
+{
+    const Fixture f(squareWithStand(false));
+    auto plan = [&](const char *text) { return planManualRoute(f.apt, f.geo, f.at(0, -10), parseManualRoute(f.geo, text)); };
+
+    // A and C do not meet: filled with B (cheaper than the runway), and listed
+    auto r = plan("A, C");
+    REQUIRE(r.ok);
+    CHECK(length(r.points.back() - f.at(100, 100)) < 0.5); // joins C at its east end
+    CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+    REQUIRE(!r.warnings.empty());
+    CHECK(r.warnings[0].find("Also via B") != std::string::npos);
+}
+
+TEST_CASE("manual route: one-way taxiways and errors", "[route]")
+{
+    const Fixture f(squareWithStand(true)); // B only from C to B
+    auto plan = [&](const char *text) { return planManualRoute(f.apt, f.geo, f.at(0, -10), parseManualRoute(f.geo, text)); };
+
+    // B cannot be entered from A's end: reached at C (over the runway and C) and taxied towards A's end
+    auto r = plan("A, B");
+    REQUIRE(r.ok);
+    CHECK(length(r.points.back() - f.at(100, 100)) < 0.5);
+    r = plan("B, Stand 1");
+    REQUIRE(r.ok);
+    CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "B") != r.taxiways.end());
+
+    // Typos are errors, wherever they are
+    r = plan("A, X, Stand 1");
+    CHECK(!r.ok);
+    CHECK(r.error == "No taxiway named X.");
+    r = plan("A, X");
+    REQUIRE(r.ok); // still being typed: up to A, with a note
+    REQUIRE(r.warnings.size() == 1);
+    CHECK(r.warnings[0].find("\"X\"") != std::string::npos);
+    CHECK(!plan("").ok);
+    CHECK(plan("Stand 1").ok); // destination only: the automatic route
+}

@@ -56,8 +56,14 @@ public:
     // Destination chosen in the taxi route window (parking position or runway
     // end): marked on the map with its name.
     void setDestination(Destination d) { destination_ = d; }
-    // Planned taxi route (local metres; empty = none), drawn below the aircraft.
-    void setRoute(std::vector<aptmap::Vec2> points) { route_ = std::move(points); }
+    // Planned taxi route (local metres; empty = none), drawn below the aircraft,
+    // and the open last taxiway of a manual route being entered (segments as
+    // point pairs; TaxiRoute::openTaxiway), drawn in the route colour too.
+    void setRoute(std::vector<aptmap::Vec2> points, std::vector<aptmap::Vec2> openTaxiway)
+    {
+        route_ = std::move(points);
+        openTaxiway_ = std::move(openTaxiway);
+    }
 
     // Always show the whole airport north up (enlarged window), whatever the view settings.
     void setFitAirport(bool fit) { fitAirport_ = fit; }
@@ -86,6 +92,7 @@ private:
     bool                         fitAirport_ = false;
     Destination                  destination_;
     std::vector<aptmap::Vec2>    route_;
+    std::vector<aptmap::Vec2>    openTaxiway_;
 
     void updateReadableScale();
     // Layers of the current size (normal / enlarged)

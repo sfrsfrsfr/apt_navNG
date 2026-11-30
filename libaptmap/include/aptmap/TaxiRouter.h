@@ -13,6 +13,7 @@
 #include "aptdat/Airport.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace aptmap {
@@ -33,6 +34,12 @@ struct TaxiRoute {
     bool                     sizeChecked = false; // the route respects the aircraft class (or none was needed)
     char                     aircraftClass = 0;   // the class it was planned for (RouteOptions)
     std::vector<std::string> warnings;            // further notes for the user (e.g. from the caller)
+    // Manual route (planManualRoute) without a destination yet: the route
+    // ends where it joins the last taxiway entered, and that taxiway is given
+    // here whole (segments as point pairs a, b, a, b, ...), as where it will
+    // be left is not known yet.
+    bool                     toDestination = true;
+    std::vector<Vec2>        openTaxiway;
 };
 
 struct RouteOptions {
@@ -66,6 +73,10 @@ struct RouteOptions {
     // Taxiways of a smaller class (apt.dat "taxiway_X") are avoided; if there
     // is no route without them, they are used and listed in narrowTaxiways.
     char   aircraftClass = 0;
+    // Manual routes: other taxiways than those entered (before the first,
+    // between two that do not meet, after the last) count this many times
+    // their length, so entered ones that meet are joined directly.
+    double offListCostFactor = 3.0;
 };
 
 
@@ -79,5 +90,30 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
 // options.aircraftClass a warning is added to TaxiRoute::warnings.
 TaxiRoute planTaxiRouteTo(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,
                           const Destination &to, const RouteOptions &options = {});
+
+// Manual route as entered: "S, S2, 606" - taxiways in order, then the
+// destination (runway end or parking position).
+struct ManualRouteSpec {
+    std::vector<std::string> taxiways;    // taxiway names as in the scenery
+    Destination              destination; // the last entry, if it names a runway end / parking position
+    std::vector<std::string> unknown;     // entries before the last that name no taxiway
+    std::string              incomplete;  // the last entry, if it names nothing (still being typed)
+};
+
+// Parses a comma-separated list. Entries are matched case-insensitively;
+// a runway's taxiway name "09/27" also matches "09" and "27". The last
+// entry is the destination if it names one (findDestination), even if a
+// taxiway has the same name.
+ManualRouteSpec parseManualRoute(const MapGeometry &geometry, std::string_view text);
+
+// Plans from `from` along spec.taxiways in their order (each taxiway only
+// along itself, one-way edges respected) to spec.destination. Gaps are
+// filled: before the first taxiway (from a stand), between two that do not
+// meet and after the last one any lanes, lines and other taxiways may be
+// used (other taxiways counting offListCostFactor; listed in the warnings). Without a destination the route ends where it joins the last
+// taxiway (toDestination false, openTaxiway set). Taxiways too narrow for
+// options.aircraftClass are used but listed in narrowTaxiways.
+TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,
+                          const ManualRouteSpec &spec, const RouteOptions &options = {});
 
 } // namespace aptmap

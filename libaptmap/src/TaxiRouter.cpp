@@ -1,6 +1,7 @@
 #include "aptmap/TaxiRouter.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <numeric>
@@ -17,6 +18,7 @@ struct Edge {
     double cost;
     int    name;   // index into Graph::names, -1 = none
     char   width;  // ICAO class 'A'..'F' of the taxiway, 0 = not restricted
+    bool   line;   // not part of a network taxiway: guide line, join or start / end connection
 };
 
 // Segment of the graph as drawn (for attaching the start / end point)
@@ -44,21 +46,21 @@ struct Graph {
         adj.emplace_back();
         return static_cast<int>(nodes.size()) - 1;
     }
-    void link(int a, int b, double factor, int name, char width = 0)
+    void link(int a, int b, double factor, int name, char width = 0, bool line = false)
     {
         const double len = length(nodes[static_cast<std::size_t>(b)] - nodes[static_cast<std::size_t>(a)]);
-        adj[static_cast<std::size_t>(a)].push_back({b, len, len * factor, name, width});
+        adj[static_cast<std::size_t>(a)].push_back({b, len, len * factor, name, width, line});
     }
-    void addSegment(int a, int b, bool oneWay, double factor, int name, char width = 0)
+    void addSegment(int a, int b, bool oneWay, double factor, int name, char width = 0, bool line = false)
     {
         if (a == b) {
             return;
         }
-        link(a, b, factor, name, width);
+        link(a, b, factor, name, width, line);
         if (!oneWay) {
-            link(b, a, factor, name, width);
+            link(b, a, factor, name, width, line);
         }
-        segments.push_back({a, b, oneWay, factor, name, width});
+        segments.push_back({a, b, oneWay, factor, name, width, line});
     }
     int nameIndex(const std::string &n)
     {
@@ -274,9 +276,9 @@ void linkSplits(Graph &graph)
         const Segment seg = graph.segments[k];
         int prev = seg.a;
         auto chain = [&](int next) {
-            graph.link(prev, next, seg.factor, seg.name, seg.width);
+            graph.link(prev, next, seg.factor, seg.name, seg.width, seg.line);
             if (!seg.oneWay) {
-                graph.link(next, prev, seg.factor, seg.name, seg.width);
+                graph.link(next, prev, seg.factor, seg.name, seg.width, seg.line);
             }
             prev = next;
         };
@@ -331,8 +333,7 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
             }
             break;
         }
-        net.addSegment(a, b, oneWay, opt.lineCostFactor, -1, 0);
-        net.segments.back().line = true;
+        net.addSegment(a, b, oneWay, opt.lineCostFactor, -1, 0, true);
     }
     // Line points near a network edge (dead ends from farther away)
     std::vector<int> degree(lines.nodes.size(), 0);
@@ -362,8 +363,8 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
         const int node = offset + static_cast<int>(i);
         // A longer hop (a lead-in ending short of the taxiway) costs like a start / end connection
         const double factor = best > opt.lineJoinM ? opt.attachCostFactor : 1.0;
-        net.link(node, on, factor, -1);
-        net.link(on, node, factor, -1);
+        net.link(node, on, factor, -1, 0, true);
+        net.link(on, node, factor, -1, 0, true);
     }
 
     // Network dead ends (a lane stopping short of a painted row line) join the
@@ -397,8 +398,8 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
         }
         const int on = splitAt(net, bestSeg, bestT);
         const double factor = best > opt.lineJoinM ? opt.attachCostFactor : 1.0;
-        net.link(node, on, factor, -1);
-        net.link(on, node, factor, -1);
+        net.link(node, on, factor, -1, 0, true);
+        net.link(on, node, factor, -1, 0, true);
     }
 
     // Line segments crossing a network edge: joined at the crossing
@@ -421,8 +422,8 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
             const int onLine = splitAt(net, static_cast<int>(ls), t);
             const int onNet = splitAt(net, static_cast<int>(k), u);
             if (onLine != onNet) {
-                net.link(onLine, onNet, 1.0, -1);
-                net.link(onNet, onLine, 1.0, -1);
+                net.link(onLine, onNet, 1.0, -1, 0, true);
+                net.link(onNet, onLine, 1.0, -1, 0, true);
             }
         }
     }
@@ -482,23 +483,21 @@ int attach(Graph &graph, Vec2 p, const RouteOptions &opt, bool isStart, std::vec
         // Only the fallback (beyond the slack of the overall nearest edge): costly
         const double factor = c.d <= best + opt.attachSlackM ? opt.attachCostFactor : opt.fallbackCostFactor;
         if (isStart) {
-            graph.link(at, on, factor, -1);
+            graph.link(at, on, factor, -1, 0, true);
         } else {
-            graph.link(on, at, factor, -1);
+            graph.link(on, at, factor, -1, 0, true);
         }
         out.push_back({c.seg, c.t, on});
     }
     return at;
 }
 
-} // namespace
-
-TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
-                        const RouteOptions &opt)
+// The graph to plan on: the taxi network with the guide lines near `from`
+// and `to` merged in, or - without a network - the guide lines alone.
+// Sets route.source; false (and route.error) if there is neither.
+bool buildGraph(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
+                const RouteOptions &opt, Graph &graph, TaxiRoute &route)
 {
-    TaxiRoute route;
-    route.aircraftClass = opt.aircraftClass;
-    Graph graph;
     if (!airport.taxiEdges.empty()) {
         graph = networkGraph(airport, geometry, opt);
         route.source = TaxiRoute::Source::Network;
@@ -520,6 +519,106 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
     }
     if (graph.segments.empty()) {
         route.error = "This airport has no taxi route network and no taxi lines.";
+        return false;
+    }
+    return true;
+}
+
+// Points, length, taxiway names and narrow taxiways of a path: nodes, and
+// the edge reaching each (edges[0] unused; nullptr = none, e.g. a step
+// between search phases at the same node).
+void fillPath(const Graph &graph, const std::vector<int> &path, const std::vector<const Edge *> &edges,
+              const RouteOptions &opt, TaxiRoute &route)
+{
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        const auto v = static_cast<std::size_t>(path[i]);
+        if (route.points.empty() || i == 0 || edges[i]) {
+            route.points.push_back(graph.nodes[v]);
+        }
+        if (i == 0 || !edges[i]) {
+            continue;
+        }
+        const Edge &e = *edges[i];
+        route.lengthM += e.length;
+        // Named edges only if really taxied along (attaching at a junction
+        // leaves zero-length pieces of the neighbouring taxiway)
+        if (e.name < 0 || e.length < 1.0) {
+            continue;
+        }
+        const std::string &name = graph.names[static_cast<std::size_t>(e.name)];
+        if (route.taxiways.empty() || route.taxiways.back() != name) {
+            route.taxiways.push_back(name);
+        }
+        if (opt.aircraftClass && e.width && e.width < opt.aircraftClass &&
+            std::find(route.narrowTaxiways.begin(), route.narrowTaxiways.end(), name) == route.narrowTaxiways.end()) {
+            route.narrowTaxiways.push_back(name);
+        }
+    }
+}
+
+// Warning for a parking position meant for a smaller class than the aircraft's
+void addStandWarning(const MapGeometry &geometry, const Destination &to, const RouteOptions &opt, TaxiRoute &route)
+{
+    if (route.ok && opt.aircraftClass && to.kind == Destination::Kind::Parking) {
+        const char stand = geometry.startups[static_cast<std::size_t>(to.index)].widthClass;
+        if (stand >= 'A' && stand <= 'F' && stand < opt.aircraftClass) {
+            route.warnings.push_back(to.name(geometry) + " is for aircraft up to class " + stand +
+                                     "; this aircraft is class " + opt.aircraftClass + ".");
+        }
+    }
+}
+
+std::string_view trim(std::string_view s)
+{
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) {
+        s.remove_prefix(1);
+    }
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) {
+        s.remove_suffix(1);
+    }
+    return s;
+}
+
+// Taxiway `name` is meant by `entry`: equal ignoring case, or one of its "/"
+// parts ("09" of the runway "09/27")
+bool taxiwayMatches(std::string_view name, std::string_view entry)
+{
+    if (equalsIgnoreCase(name, entry)) {
+        return true;
+    }
+    if (name.find('/') == std::string_view::npos) {
+        return false;
+    }
+    for (std::size_t p = 0;;) {
+        const std::size_t q = name.find('/', p);
+        if (equalsIgnoreCase(trim(name.substr(p, q == std::string_view::npos ? q : q - p)), entry)) {
+            return true;
+        }
+        if (q == std::string_view::npos) {
+            return false;
+        }
+        p = q + 1;
+    }
+}
+
+std::string joined(const std::vector<std::string> &list)
+{
+    std::string s;
+    for (const auto &x : list) {
+        s += (s.empty() ? "" : ", ") + x;
+    }
+    return s;
+}
+
+} // namespace
+
+TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
+                        const RouteOptions &opt)
+{
+    TaxiRoute route;
+    route.aircraftClass = opt.aircraftClass;
+    Graph graph;
+    if (!buildGraph(airport, geometry, from, to, opt, graph, route)) {
         return route;
     }
 
@@ -589,35 +688,14 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
     }
 
     std::vector<int> path;
+    std::vector<const Edge *> edges;
     for (int v = end; v >= 0; v = prev[static_cast<std::size_t>(v)]) {
         path.push_back(v);
+        edges.push_back(via[static_cast<std::size_t>(v)]);
     }
     std::reverse(path.begin(), path.end());
-    auto addName = [&](std::vector<std::string> &list, const std::string &name) {
-        if (list.empty() || list.back() != name) {
-            list.push_back(name);
-        }
-    };
-    for (std::size_t i = 0; i < path.size(); ++i) {
-        const auto v = static_cast<std::size_t>(path[i]);
-        route.points.push_back(graph.nodes[v]);
-        if (i == 0) {
-            continue;
-        }
-        const Edge &e = *via[v];
-        route.lengthM += e.length;
-        // Named edges only if really taxied along (attaching at a junction
-        // leaves zero-length pieces of the neighbouring taxiway)
-        if (e.name < 0 || e.length < 1.0) {
-            continue;
-        }
-        const std::string &name = graph.names[static_cast<std::size_t>(e.name)];
-        addName(route.taxiways, name);
-        if (opt.aircraftClass && e.width && e.width < opt.aircraftClass &&
-            std::find(route.narrowTaxiways.begin(), route.narrowTaxiways.end(), name) == route.narrowTaxiways.end()) {
-            route.narrowTaxiways.push_back(name);
-        }
-    }
+    std::reverse(edges.begin(), edges.end());
+    fillPath(graph, path, edges, opt, route);
     route.ok = true;
     return route;
 }
@@ -631,13 +709,240 @@ TaxiRoute planTaxiRouteTo(const aptdat::Airport &airport, const MapGeometry &geo
         return route;
     }
     TaxiRoute route = planTaxiRoute(airport, geometry, from, to.position(geometry), opt);
-    if (route.ok && opt.aircraftClass && to.kind == Destination::Kind::Parking) {
-        const char stand = geometry.startups[static_cast<std::size_t>(to.index)].widthClass;
-        if (stand >= 'A' && stand <= 'F' && stand < opt.aircraftClass) {
-            route.warnings.push_back(to.name(geometry) + " is for aircraft up to class " + stand +
-                                     "; this aircraft is class " + opt.aircraftClass + ".");
+    addStandWarning(geometry, to, opt, route);
+    return route;
+}
+
+ManualRouteSpec parseManualRoute(const MapGeometry &geometry, std::string_view text)
+{
+    std::vector<std::string_view> entries;
+    for (std::size_t p = 0; p <= text.size();) {
+        const std::size_t q = std::min(text.find(',', p), text.size());
+        const std::string_view e = trim(text.substr(p, q - p));
+        if (!e.empty()) {
+            entries.push_back(e);
+        }
+        p = q + 1;
+    }
+    ManualRouteSpec spec;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const std::string_view e = entries[i];
+        const bool last = i + 1 == entries.size();
+        if (last) {
+            if (const Destination d = findDestination(geometry, e)) {
+                spec.destination = d;
+                break;
+            }
+        }
+        const auto it = std::find_if(geometry.taxiEdges.begin(), geometry.taxiEdges.end(), [&](const TaxiEdgeShape &t) {
+            return !t.name.empty() && taxiwayMatches(t.name, e);
+        });
+        if (it != geometry.taxiEdges.end()) {
+            spec.taxiways.push_back(it->name);
+        } else if (last) {
+            spec.incomplete = e;
+        } else {
+            spec.unknown.emplace_back(e);
         }
     }
+    return spec;
+}
+
+TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,
+                          const ManualRouteSpec &spec, const RouteOptions &opt)
+{
+    TaxiRoute route;
+    route.aircraftClass = opt.aircraftClass;
+    const bool hasDest = spec.destination.valid(geometry);
+    auto addIncompleteWarning = [&] {
+        if (!spec.incomplete.empty()) {
+            route.warnings.push_back("\"" + spec.incomplete + "\": no taxiway, runway or parking position of that name.");
+        }
+    };
+    if (!spec.unknown.empty()) {
+        route.error = (spec.unknown.size() == 1 ? "No taxiway named " : "No taxiways named ") + joined(spec.unknown) + ".";
+        return route;
+    }
+    if (spec.taxiways.empty()) {
+        if (hasDest) {
+            return planTaxiRouteTo(airport, geometry, from, spec.destination, opt);
+        }
+        route.error = spec.incomplete.empty()
+                          ? "Enter taxiways, then a runway or parking position."
+                          : "No taxiway, runway or parking position named \"" + spec.incomplete + "\".";
+        return route;
+    }
+
+    Graph graph;
+    if (!buildGraph(airport, geometry, from, hasDest ? spec.destination.position(geometry) : from, opt, graph, route)) {
+        return route;
+    }
+    if (route.source != TaxiRoute::Source::Network) {
+        route.error = "This airport has no taxi route network (no taxiway names).";
+        return route;
+    }
+    std::vector<Attachment> startAt, endAt;
+    const int start = attach(graph, from, opt, true, startAt);
+    if (start < 0) {
+        route.error = "The aircraft is too far from the taxiways.";
+        return route;
+    }
+    int end = -1;
+    if (hasDest) {
+        end = attach(graph, spec.destination.position(geometry), opt, false, endAt);
+        if (end < 0) {
+            route.error = "The destination is too far from the taxiways.";
+            return route;
+        }
+    }
+    linkSplits(graph);
+
+    // Search over (node, stage). Per taxiway k (0-based) three stages:
+    // 3k on the way to it (other taxiways allowed: gaps between the entered
+    // ones are filled), 3k + 1 joined, 3k + 2 taxied along it (only then may
+    // the way to the next one begin, so a taxiway is not "used" at the very
+    // node it was joined - one-way edges against the way entered give no
+    // route along it). 3L: to the destination. Joining is a free step at a
+    // node where the taxiway leaves.
+    const int L = static_cast<int>(spec.taxiways.size());
+    const int P = 3 * L + 1;
+    std::vector<std::vector<char>> matches(static_cast<std::size_t>(L), std::vector<char>(graph.names.size(), 0));
+    for (int k = 0; k < L; ++k) {
+        for (std::size_t n = 0; n < graph.names.size(); ++n) {
+            if (taxiwayMatches(graph.names[n], spec.taxiways[static_cast<std::size_t>(k)])) {
+                matches[static_cast<std::size_t>(k)][n] = 1;
+            }
+        }
+    }
+    auto onTaxiway = [&](int u, int k) { // k: 0-based
+        const auto &m = matches[static_cast<std::size_t>(k)];
+        return std::any_of(graph.adj[static_cast<std::size_t>(u)].begin(), graph.adj[static_cast<std::size_t>(u)].end(),
+                           [&](const Edge &e) { return e.name >= 0 && m[static_cast<std::size_t>(e.name)]; });
+    };
+    constexpr double kClosed = std::numeric_limits<double>::infinity();
+    // Cost of `e` in `stage` (infinite: not allowed) and the stage it leads to
+    auto cost = [&](const Edge &e, int stage, int &next) {
+        next = stage;
+        const int k = stage / 3;
+        if (stage < 3 * L && stage % 3 != 0) {
+            next = 3 * k + 2;
+            if (e.name >= 0) {
+                return matches[static_cast<std::size_t>(k)][static_cast<std::size_t>(e.name)] ? e.cost : kClosed;
+            }
+            // Unnamed network pieces belong to the taxiway; lines / connections do not
+            return e.line ? kClosed : e.cost;
+        }
+        if (e.name < 0) {
+            return e.cost;
+        }
+        if (stage == 3 * L) { // to the destination: along the last taxiway, others cost more
+            return matches[static_cast<std::size_t>(L - 1)][static_cast<std::size_t>(e.name)] ? e.cost
+                                                                                              : e.cost * opt.offListCostFactor;
+        }
+        // On the way to taxiway k: not along it yet (that is stage 3k + 1 / 2;
+        // equal cost here would leave it joined where it was only reached,
+        // unable to move on), other taxiways cost more
+        return matches[static_cast<std::size_t>(k)][static_cast<std::size_t>(e.name)] ? kClosed
+                                                                                      : e.cost * opt.offListCostFactor;
+    };
+
+    const std::size_t states = graph.nodes.size() * static_cast<std::size_t>(P);
+    std::vector<double> dist(states, kClosed);
+    std::vector<int> prev(states, -1);
+    std::vector<const Edge *> via(states, nullptr);
+    using Item = std::pair<double, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+    const int startState = start * P;
+    dist[static_cast<std::size_t>(startState)] = 0.0;
+    queue.push({0.0, startState});
+    int target = -1, maxStage = 0;
+    auto relax = [&](int fromState, int toState, double d, const Edge *e) {
+        if (d < dist[static_cast<std::size_t>(toState)]) {
+            dist[static_cast<std::size_t>(toState)] = d;
+            prev[static_cast<std::size_t>(toState)] = fromState;
+            via[static_cast<std::size_t>(toState)] = e;
+            queue.push({d, toState});
+        }
+    };
+    while (!queue.empty()) {
+        const auto [d, s] = queue.top();
+        queue.pop();
+        if (d > dist[static_cast<std::size_t>(s)]) {
+            continue;
+        }
+        const int u = s / P, stage = s % P;
+        maxStage = std::max(maxStage, stage);
+        if (hasDest ? (u == end && stage == 3 * L) : stage == 3 * L - 2) {
+            target = s;
+            break;
+        }
+        // Join taxiway k where it leaves; after taxiing along it, on to the next one (or the destination)
+        if (stage < 3 * L && stage % 3 == 0) {
+            if (onTaxiway(u, stage / 3)) {
+                relax(s, s + 1, d, nullptr);
+            }
+        } else if (stage % 3 == 2 && (stage + 1 < 3 * L || hasDest)) {
+            relax(s, s + 1, d, nullptr);
+        }
+        for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
+            int next;
+            const double c = cost(e, stage, next);
+            if (c < kClosed) {
+                relax(s, e.to * P + next, d + c, &e);
+            }
+        }
+    }
+    if (target < 0) {
+        const auto name = [&](int k) { return spec.taxiways[static_cast<std::size_t>(k)]; }; // 0-based
+        const int k = maxStage / 3;
+        if (maxStage < 3 * L && maxStage % 3 == 0) {
+            route.error = k == 0 ? "Taxiway " + name(0) + " cannot be reached from the aircraft."
+                                 : "No connection from " + name(k - 1) + " to " + name(k) + " (mind one-way taxiways).";
+        } else if (maxStage < 3 * L && maxStage % 3 == 1) {
+            route.error = "Taxiway " + name(k) + " cannot be taxied from where it is reached (mind one-way taxiways).";
+        } else {
+            route.error = "No connection from " + spec.taxiways.back() + " to " + spec.destination.name(geometry) +
+                          " (mind one-way taxiways).";
+        }
+        return route;
+    }
+
+    std::vector<int> path;
+    std::vector<const Edge *> edges;
+    for (int s = target; s >= 0; s = prev[static_cast<std::size_t>(s)]) {
+        path.push_back(s / P);
+        edges.push_back(via[static_cast<std::size_t>(s)]);
+    }
+    std::reverse(path.begin(), path.end());
+    std::reverse(edges.begin(), edges.end());
+    fillPath(graph, path, edges, opt, route);
+    route.ok = true;
+    route.sizeChecked = route.narrowTaxiways.empty();
+
+    // Taxiways taken that were not entered
+    std::vector<std::string> others;
+    for (const auto &t : route.taxiways) {
+        const bool entered = std::any_of(spec.taxiways.begin(), spec.taxiways.end(),
+                                         [&](const std::string &e) { return taxiwayMatches(t, e); });
+        if (!entered && std::find(others.begin(), others.end(), t) == others.end()) {
+            others.push_back(t);
+        }
+    }
+    if (!others.empty()) {
+        route.warnings.push_back("Also via " + joined(others) + " (not entered).");
+    }
+    if (hasDest) {
+        addStandWarning(geometry, spec.destination, opt, route);
+    } else {
+        route.toDestination = false;
+        for (const auto &t : geometry.taxiEdges) {
+            if (taxiwayMatches(t.name, spec.taxiways.back())) {
+                route.openTaxiway.push_back(t.a);
+                route.openTaxiway.push_back(t.b);
+            }
+        }
+    }
+    addIncompleteWarning();
     return route;
 }
 

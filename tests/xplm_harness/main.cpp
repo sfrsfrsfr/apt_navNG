@@ -48,8 +48,9 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kTaxiRunwayRowY = 157;  // window-local y of runway 08L in the list (checked by screenshot)
-constexpr int kTaxiParkingRowY = 257; // parking 581, first of the GA group
+constexpr int kTaxiRunwayRowY = 181;  // window-local y of runway 08L in the list (checked by screenshot)
+constexpr int kTaxiParkingRowY = 281; // parking 581, first of the GA group
+constexpr int kTaxiManualY = 125;     // manual route entry field
 constexpr int kTaxiPlanButtonY = 102; // "Plan route" button; "Clear route" next to it at x 124
 constexpr int kTaxiClearRouteX = 124;
 constexpr int kScreenW = 1600, kScreenH = 1000;
@@ -491,6 +492,16 @@ void clickWindow(GLFWwindow *win, Window &w, int x, int y)
     drawFrame(win);
 }
 
+// Types `text` into the window (character keys, one frame each).
+void typeText(GLFWwindow *win, Window &w, const std::string &text)
+{
+    for (const char c : text) {
+        w.p.handleKeyFunc(&w, c, xplm_DownFlag, 0, w.p.refcon, 0);
+        w.p.handleKeyFunc(&w, c, xplm_UpFlag, 0, w.p.refcon, 0);
+        drawFrame(win);
+    }
+}
+
 bool screenshot(GLFWwindow *win, const std::string &file)
 {
     int w, h;
@@ -921,6 +932,30 @@ int main(int argc, char **argv)
         clickWindow(win, tw, kTaxiClearRouteX, kTaxiPlanButtonY);
         drawFrame(win);
         expect(routePixels(readPixels(win, w, h)) == 0, "'Clear route' removes the route");
+
+        // Manual route, planned as it is typed: taxiways (the last one drawn
+        // whole), then the destination
+        {
+            const double lat0 = lat, lon0 = lon;
+            lat = 48.3535740; // on E1 / C3, as planFromTaxiway
+            lon = 11.7815940;
+            clickWindow(win, tw, 200, kTaxiManualY);
+            typeText(win, tw, "E1, C1, N1, N");
+            drawFrame(win); // the map is drawn before the taxi route window: one frame behind
+            const std::size_t preview = routePixels(readPixels(win, w, h));
+            screenshot(win, g_work + "/4a_manual_preview.ppm");
+            expect(preview > 500, "manual route: typed taxiways drawn, N whole (" + std::to_string(preview) + " pixels)");
+            typeText(win, tw, ", 08l");
+            lat = lat0;
+            lon = lon0;
+        }
+        drawFrame(win);
+        screenshot(win, g_work + "/4a_manual_route.ppm");
+        expect(routePixels(readPixels(win, w, h)) > 200 && logged("route to RWY 08L (manual, via E1, C1, N1, N) (class C): "),
+               "manual route 'E1, C1, N1, N, 08l' to runway 08L");
+        clickWindow(win, tw, kTaxiClearRouteX, kTaxiPlanButtonY); // "Clear route" also empties the entry
+        drawFrame(win);
+        expect(routePixels(readPixels(win, w, h)) == 0, "'Clear route' removes the manual route");
 
         // To a parking position: 581 (first row of the "GA" group)
         clickWindow(win, tw, 80, kTaxiParkingRowY);
