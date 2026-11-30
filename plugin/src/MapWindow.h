@@ -3,10 +3,10 @@
 // The airport map overlay: a borderless, input-transparent window that shows
 // the current airport and the user aircraft. No UI elements of its own.
 
-#include "Destination.h"
 #include "ImGuiXpWindow.h"
 #include "Settings.h"
 
+#include "aptmap/Destination.h"
 #include "aptmap/HoverDelay.h"
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapRenderer.h"
@@ -17,6 +17,8 @@
 #include <vector>
 
 namespace aptnav {
+
+using aptmap::Destination;
 
 struct AircraftState {
     aptdat::LatLon position;

@@ -1,15 +1,17 @@
 #pragma once
 
-// Taxi route destination: a parking position or a runway end (its threshold)
-// of the current airport.
+// Taxi route end point (destination, or the viewer's start): a parking
+// position or a runway end (its threshold) of the current airport. No UI
+// dependency (the colour is MapRenderer's destinationColour).
 
 #include "aptmap/MapGeometry.h"
-#include "aptmap/MapRenderer.h"
 #include "aptmap/MapSymbols.h"
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
-namespace aptnav {
+namespace aptmap {
 
 struct Destination {
     enum class Kind { None, Parking, Runway };
@@ -24,7 +26,7 @@ struct Destination {
     bool operator==(const Destination &) const = default;
 
     // Refers to an existing parking position / runway end of `g`.
-    bool valid(const aptmap::MapGeometry &g) const
+    bool valid(const MapGeometry &g) const
     {
         switch (kind) {
         case Kind::Parking: return index >= 0 && index < static_cast<int>(g.startups.size());
@@ -34,7 +36,7 @@ struct Destination {
         return false;
     }
     // Target point (local metres): the parking position or the runway threshold. Requires valid().
-    aptmap::Vec2 position(const aptmap::MapGeometry &g) const
+    Vec2 position(const MapGeometry &g) const
     {
         if (kind == Kind::Runway) {
             return g.runways[static_cast<std::size_t>(index / 2)].ends[static_cast<std::size_t>(index % 2)];
@@ -42,21 +44,27 @@ struct Destination {
         return g.startups[static_cast<std::size_t>(index)].pos;
     }
     // "113B", "RWY 08L". Requires valid().
-    std::string name(const aptmap::MapGeometry &g) const
+    std::string name(const MapGeometry &g) const
     {
         if (kind == Kind::Runway) {
             return "RWY " + g.runways[static_cast<std::size_t>(index / 2)].names[static_cast<std::size_t>(index % 2)];
         }
-        return aptmap::parkingName(g.startups[static_cast<std::size_t>(index)]);
-    }
-    // Marker / list colour. Requires valid().
-    ImU32 colour(const aptmap::MapStyle &style, const aptmap::MapGeometry &g) const
-    {
-        if (kind == Kind::Runway) {
-            return style.runwayLabelText;
-        }
-        return aptmap::parkingColour(style, g.startups[static_cast<std::size_t>(index)].use);
+        return parkingName(g.startups[static_cast<std::size_t>(index)]);
     }
 };
 
-} // namespace aptnav
+// All runway ends of `g`, in natural order of their names (08L, 08R, 26L, ...).
+inline std::vector<Destination> sortedRunwayEnds(const MapGeometry &g)
+{
+    std::vector<Destination> ends;
+    for (std::size_t r = 0; r < g.runways.size(); ++r) {
+        for (int end = 0; end < 2; ++end) {
+            ends.push_back(Destination::runwayEnd(static_cast<int>(r), end));
+        }
+    }
+    std::stable_sort(ends.begin(), ends.end(),
+                     [&](const Destination &a, const Destination &b) { return naturalLess(a.name(g), b.name(g)); });
+    return ends;
+}
+
+} // namespace aptmap

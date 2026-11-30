@@ -4,6 +4,7 @@
 #include "aptdat/AptDatParser.h"
 #include "aptdat/SceneryPacks.h"
 #include "aptdat/XPlaneInstalls.h"
+#include "aptmap/RouteSummary.h"
 
 #include <imgui.h>
 
@@ -12,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <span>
 
 namespace viewer {
 
@@ -110,6 +112,7 @@ void ViewerApp::startIndex(std::filesystem::path root, std::string airport)
     results_.clear();
     searchDirty_ = true;
     sourceFile_.clear();
+    resetRoute();
     error_.clear();
     hoverParking_ = -1;
     indexState_.store(IndexState::Running, std::memory_order_release);
@@ -182,6 +185,7 @@ void ViewerApp::loadAirport(const aptdat::IndexedAirport &entry)
     }
     geometry_ = aptmap::buildMapGeometry(*apt);
     airport_ = std::move(apt);
+    resetRoute();
     // Relative to the X-Plane folder where possible ("Custom Scenery/.../apt.dat");
     // the default airports just "Global Scenery"
     const std::filesystem::path &file = index_.files()[entry.fileIndex];
@@ -254,6 +258,7 @@ void ViewerApp::frame()
         if (!pendingAirport_.empty()) {
             if (const auto *e = index_.find(pendingAirport_)) {
                 loadAirport(*e);
+                planRouteOption();
             } else {
                 error_ = pendingAirport_ + ": not found in this X-Plane folder";
             }
@@ -280,6 +285,149 @@ void ViewerApp::frame()
 
     drawMap(mapOrigin, mapSize);
     drawSidePanel(panelWidth);
+}
+
+void ViewerApp::resetRoute()
+{
+    runwayEnds_.clear();
+    parkingGroups_.clear();
+    if (airport_) {
+        runwayEnds_ = aptmap::sortedRunwayEnds(geometry_);
+        parkingGroups_ = aptmap::groupParkings(geometry_.startups);
+    }
+    routeFrom_ = routeTo_ = {};
+    route_.reset();
+}
+
+void ViewerApp::planRouteOption()
+{
+    if (options_.route.empty() || !airport_) {
+        return;
+    }
+    // "08L,606,C": runway end or parking position names, optional size class
+    std::vector<std::string> parts;
+    std::size_t start = 0;
+    for (std::size_t comma; (comma = options_.route.find(',', start)) != std::string::npos; start = comma + 1) {
+        parts.push_back(options_.route.substr(start, comma - start));
+    }
+    parts.push_back(options_.route.substr(start));
+    options_.route.clear(); // only for the first airport
+    auto find = [&](const std::string &name) {
+        for (const auto &d : runwayEnds_) {
+            if (d.name(geometry_) == name || d.name(geometry_) == "RWY " + name) {
+                return d;
+            }
+        }
+        for (std::size_t i = 0; i < geometry_.startups.size(); ++i) {
+            if (aptmap::parkingName(geometry_.startups[i]) == name) {
+                return aptmap::Destination::parking(static_cast<int>(i));
+            }
+        }
+        return aptmap::Destination{};
+    };
+    if (parts.size() < 2) {
+        error_ = "--route: expected FROM,TO[,CLASS]";
+        return;
+    }
+    routeFrom_ = find(parts[0]);
+    routeTo_ = find(parts[1]);
+    routeClass_ = parts.size() > 2 && parts[2].size() == 1 ? parts[2][0] : 0;
+    if (!routeFrom_ || !routeTo_) {
+        error_ = "--route: unknown runway end or parking position";
+        return;
+    }
+    aptmap::RouteOptions opt;
+    opt.aircraftClass = routeClass_;
+    route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, routeFrom_.position(geometry_), routeTo_, opt);
+}
+
+bool ViewerApp::routePointCombo(const char *id, aptmap::Destination &point)
+{
+    const std::string preview = point.valid(geometry_) ? point.name(geometry_) : "Select...";
+    bool changed = false;
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLargest)) {
+        auto item = [&](const aptmap::Destination &d) {
+            ImGui::PushID(static_cast<int>(d.kind) * 100000 + d.index);
+            const bool selected = d == point;
+            if (ImGui::Selectable(d.name(geometry_).c_str(), selected)) {
+                point = d;
+                changed = true;
+            }
+            if (selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+            ImGui::PopID();
+        };
+        if (!runwayEnds_.empty()) {
+            ImGui::SeparatorText("Runway");
+            for (const auto &d : runwayEnds_) {
+                item(d);
+            }
+        }
+        for (const auto &g : parkingGroups_) {
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(aptmap::parkingColour(style_, g.use)));
+            ImGui::SeparatorText(aptmap::parkingUseName(g.use));
+            ImGui::PopStyleColor();
+            for (const int i : g.indices) {
+                item(aptmap::Destination::parking(i));
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+void ViewerApp::drawRoutePanel(float width)
+{
+    if (!airport_) {
+        return;
+    }
+    if (route_) {
+        ImGui::SetNextItemOpen(true, ImGuiCond_Once); // e.g. planned with --route
+    }
+    if (!ImGui::CollapsingHeader("Taxi route")) {
+        return;
+    }
+    const float labelX = width * 0.22f;
+    auto label = [&](const char *text) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(text);
+        ImGui::SameLine(labelX);
+    };
+    bool changed = false;
+    label("From");
+    changed |= routePointCombo("##from", routeFrom_);
+    label("To");
+    changed |= routePointCombo("##to", routeTo_);
+    label("Aircraft");
+    static const char *const classes[] = {"size unknown", "A  (wingspan < 15 m)", "B  (< 24 m)", "C  (< 36 m)",
+                                          "D  (< 52 m)",  "E  (< 65 m)",          "F  (< 80 m)"};
+    int cls = routeClass_ ? routeClass_ - 'A' + 1 : 0;
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::Combo("##class", &cls, classes, IM_ARRAYSIZE(classes))) {
+        routeClass_ = cls ? static_cast<char>('A' + cls - 1) : 0;
+        changed = true;
+    }
+    if (changed) {
+        route_.reset(); // planned for other end points / size
+    }
+    const bool ready = routeFrom_.valid(geometry_) && routeTo_.valid(geometry_) && !(routeFrom_ == routeTo_);
+    ImGui::BeginDisabled(!ready);
+    if (ImGui::Button("Plan route")) {
+        aptmap::RouteOptions opt;
+        opt.aircraftClass = routeClass_;
+        route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, routeFrom_.position(geometry_), routeTo_, opt);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Clear")) {
+        routeFrom_ = routeTo_ = {};
+        route_.reset();
+    }
+    if (route_) {
+        aptmap::drawRouteSummary(*route_);
+    }
 }
 
 void ViewerApp::drawSidePanel(float width)
@@ -365,6 +513,8 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::Checkbox("Other lines", &layers_.otherLines);
     }
 
+    drawRoutePanel(width);
+
     if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen)) {
         float heading = static_cast<float>(camera_.headingUpDeg);
         ImGui::SetNextItemWidth(-1);
@@ -442,12 +592,23 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
     }
     handleMapInput(origin, size);
     const auto t0 = std::chrono::steady_clock::now();
-    drawStats_ = aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_);
+    const std::span<const aptmap::Vec2> route =
+        route_ && route_->ok ? std::span<const aptmap::Vec2>(route_->points) : std::span<const aptmap::Vec2>();
+    drawStats_ = aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_, std::nullopt, {}, route);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     // Smoothed so the number is readable; the first frame of an airport sets it directly
     drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
     aptmap::drawScaleBar(dl, camera_, origin, size, style_);
     aptmap::drawNorthArrow(dl, camera_, origin, size, style_);
+    // Taxi route end points
+    for (const aptmap::Destination *d : {&routeFrom_, &routeTo_}) {
+        if (d->valid(geometry_)) {
+            const aptmap::Vec2 p = camera_.toScreen(d->position(geometry_), toVec(size));
+            aptmap::drawDestinationMarker(dl, style_, {origin.x + p.x, origin.y + p.y},
+                                          (d == &routeFrom_ ? "From " : "To ") + d->name(geometry_),
+                                          aptmap::destinationColour(style_, geometry_, *d), origin, size);
+        }
+    }
     // Source apt.dat in the top-left corner
     if (!sourceFile_.empty()) {
         const float pad = ImGui::GetFontSize() * 0.35f;

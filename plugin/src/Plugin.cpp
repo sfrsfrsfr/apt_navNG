@@ -429,15 +429,7 @@ aptmap::TaxiRoute Plugin::planRoute(Destination destination)
         options.aircraftClass = aptmap::sizeClassForWingspan(span);
     }
     const auto from = geometry_.projection.toLocal(aircraft->position);
-    route = aptmap::planTaxiRoute(*airport_, geometry_, from, destination.position(geometry_), options);
-    // A parking position for smaller aircraft (its 1301 size class)
-    if (route.ok && options.aircraftClass && destination.kind == Destination::Kind::Parking) {
-        const char stand = geometry_.startups[static_cast<std::size_t>(destination.index)].widthClass;
-        if (stand >= 'A' && stand <= 'F' && stand < options.aircraftClass) {
-            route.warnings.push_back(destination.name(geometry_) + " is for aircraft up to class " + stand +
-                                     "; this aircraft is class " + options.aircraftClass + ".");
-        }
-    }
+    route = aptmap::planTaxiRouteTo(*airport_, geometry_, from, destination, options); // + stand size warning
     map_->setRoute(route.ok ? route.points : std::vector<aptmap::Vec2>{});
     const std::string cls = options.aircraftClass ? std::string(" (class ") + options.aircraftClass + ")" : "";
     std::string notes;

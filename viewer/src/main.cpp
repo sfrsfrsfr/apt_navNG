@@ -8,6 +8,8 @@
 //     --taxi-network      show the taxi routing network
 //     --size WxH          window size (default 1400x900)
 //     --screenshot FILE   render once the airport is shown, save FILE (.ppm) and exit
+//     --route FROM,TO[,C] plan a taxi route once the airport is shown (runway end or
+//                         parking position names, optional aircraft size class A-F)
 //     --mouse X,Y         with --screenshot: the mouse rests at window point X,Y
 //                         (hover labels); the screenshot waits for the hover delay
 
@@ -87,6 +89,10 @@ bool parseArgs(int argc, char **argv, Args &args)
             const char *v = value();
             if (!v) return false;
             args.screenshot = v;
+        } else if (a == "--route") {
+            const char *v = value();
+            if (!v) return false;
+            args.view.route = v;
         } else if (a == "--mouse") {
             const char *v = value();
             if (!v || std::sscanf(v, "%f,%f", &args.mouseX, &args.mouseY) != 2) return false;
@@ -154,7 +160,7 @@ int main(int argc, char **argv)
     Args args;
     if (!parseArgs(argc, argv, args)) {
         std::cerr << "usage: aptnav-viewer [--root DIR] [--heading DEG] [--mpp M] [--taxi-network]\n"
-                     "                     [--size WxH] [--screenshot FILE.ppm [--mouse X,Y]] [ICAO]\n";
+                     "                     [--size WxH] [--route FROM,TO[,CLASS]] [--screenshot FILE.ppm [--mouse X,Y]] [ICAO]\n";
         return 2;
     }
 

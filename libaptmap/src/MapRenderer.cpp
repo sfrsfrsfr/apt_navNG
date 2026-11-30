@@ -501,6 +501,23 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     return labels.stats;
 }
 
+void drawDestinationMarker(ImDrawList &dl, const MapStyle &style, ImVec2 at, const std::string &name, ImU32 colour,
+                           ImVec2 origin, ImVec2 size)
+{
+    const float r = 9.0f;
+    dl.AddCircle(at, r + 1.5f, IM_COL32(0, 0, 0, 220), 24, 4.0f);
+    dl.AddCircle(at, r, colour, 24, 2.5f);
+    drawHoverLabel(dl, name, at, 2.0f * r + 4.0f, {colour, style.parkingLabelBackground, colour}, origin, size);
+}
+
+ImU32 destinationColour(const MapStyle &style, const MapGeometry &g, const Destination &d)
+{
+    if (d.kind == Destination::Kind::Runway) {
+        return style.runwayLabelText;
+    }
+    return parkingColour(style, g.startups[static_cast<std::size_t>(d.index)].use);
+}
+
 ImU32 parkingColour(const MapStyle &style, ParkingUse use)
 {
     switch (use) {

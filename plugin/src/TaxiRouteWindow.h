@@ -6,10 +6,11 @@
 // selected as the destination; "Plan route" plans a route to it from the
 // aircraft. Selection and route are reported to listeners (shown on the map).
 
-#include "Destination.h"
 #include "ImGuiXpWindow.h"
 
+#include "aptmap/Destination.h"
 #include "aptmap/MapGeometry.h"
+#include "aptmap/MapRenderer.h"
 #include "aptmap/MapSymbols.h"
 #include "aptmap/TaxiRouter.h"
 
@@ -19,6 +20,8 @@
 #include <vector>
 
 namespace aptnav {
+
+using aptmap::Destination;
 
 class TaxiRouteWindow : public ImGuiXpWindow {
 public:

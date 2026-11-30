@@ -202,6 +202,10 @@ Layer "Edge lights" (viewer only, not in the plugin): taxiway edge lights as blu
 code 102) or red (106) dots every 30 m along the lit lines and pavement edges, finer than 4 m/px. The top-left corner
 of the map shows the apt.dat the airport was loaded from (relative to the X-Plane folder;
 just "Global Scenery" for the default airports).
+Taxi route (side panel): pick *From* and *To* among the runway ends and parking
+positions (grouped as in the plugin), optionally the aircraft size class, then
+*Plan route*: the same planner as the plugin; the route is drawn in magenta, both
+ends are marked, and the taxiways, length and warnings are listed.
 Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan. Fit leaves the airport boundary out
 while the Boundary layer is off (as does the plugin's whole-airport view). The map refits when the window resizes,
 until you zoom or pan (rotating keeps it).
@@ -214,6 +218,7 @@ until you zoom or pan (rotating keeps it).
 | `--taxi-network`    | Show the taxi routing network                                   |
 | `--size WxH`        | Window size (default 1400x900)                                  |
 | `--screenshot FILE` | Render in a hidden window, save FILE (binary PPM) and exit      |
+| `--route FROM,TO[,C]` | Plan a taxi route once the airport is shown (runway end / parking names, optional class A-F), e.g. `08R,606,C` |
 | `--mouse X,Y`       | With `--screenshot`: mouse rests at window point X,Y; waits for hover labels |
 
 ## aptdat-dump

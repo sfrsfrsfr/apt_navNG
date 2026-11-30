@@ -1,6 +1,7 @@
 #include "TaxiRouteWindow.h"
 
 #include "aptmap/MapRenderer.h"
+#include "aptmap/RouteSummary.h"
 
 #include <imgui.h>
 
@@ -53,14 +54,7 @@ void TaxiRouteWindow::setAirport(const aptmap::MapGeometry *geometry, std::strin
     runwayEnds_.clear();
     if (geometry) {
         groups_ = aptmap::groupParkings(geometry->startups);
-        for (std::size_t r = 0; r < geometry->runways.size(); ++r) {
-            for (int end = 0; end < 2; ++end) {
-                runwayEnds_.push_back(Destination::runwayEnd(static_cast<int>(r), end));
-            }
-        }
-        std::stable_sort(runwayEnds_.begin(), runwayEnds_.end(), [&](const Destination &a, const Destination &b) {
-            return aptmap::naturalLess(a.name(*geometry), b.name(*geometry));
-        });
+        runwayEnds_ = aptmap::sortedRunwayEnds(*geometry);
     }
     select({});
 }
@@ -194,50 +188,7 @@ void TaxiRouteWindow::buildUi()
         }
     }
     if (route_) {
-        if (route_->ok) {
-            std::string via;
-            for (const auto &t : route_->taxiways) {
-                via += (via.empty() ? "" : " > ") + t;
-            }
-            char len[32];
-            std::snprintf(len, sizeof len, route_->lengthM >= 1000 ? "%.1f km" : "%.0f m",
-                          route_->lengthM >= 1000 ? route_->lengthM / 1000.0 : route_->lengthM);
-            if (!via.empty()) {
-                ImGui::TextWrapped("Via %s", via.c_str());
-            }
-            ImGui::TextDisabled("%s", len);
-            if (route_->source == aptmap::TaxiRoute::Source::Lines) {
-                ImGui::TextDisabled("Along the taxi lines (no taxi route network).");
-            }
-            // Size check
-            const ImVec4 amber{1.0f, 0.75f, 0.3f, 1.0f};
-            const char cls = route_->aircraftClass;
-            if (!cls) {
-                ImGui::TextDisabled("Aircraft size unknown: taxiway widths not checked.");
-            } else if (route_->source == aptmap::TaxiRoute::Source::Lines) {
-                ImGui::TextDisabled("Aircraft class %c; taxi lines have no widths: not checked.", cls);
-            } else if (route_->sizeChecked) {
-                ImGui::TextDisabled("Aircraft class %c: all taxiways wide enough.", cls);
-            } else {
-                std::string narrow;
-                for (const auto &t : route_->narrowTaxiways) {
-                    narrow += (narrow.empty() ? "" : ", ") + t;
-                }
-                ImGui::PushStyleColor(ImGuiCol_Text, amber);
-                ImGui::TextWrapped("Too narrow for class %c: %s (no route without %s).", cls, narrow.c_str(),
-                                   route_->narrowTaxiways.size() == 1 ? "it" : "them");
-                ImGui::PopStyleColor();
-            }
-            for (const auto &w : route_->warnings) {
-                ImGui::PushStyleColor(ImGuiCol_Text, amber);
-                ImGui::TextWrapped("%s", w.c_str());
-                ImGui::PopStyleColor();
-            }
-        } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4{1.0f, 0.45f, 0.4f, 1.0f});
-            ImGui::TextWrapped("%s", route_->error.c_str());
-            ImGui::PopStyleColor();
-        }
+        aptmap::drawRouteSummary(*route_);
     }
 
     // Runway ends, then parking positions by operation type

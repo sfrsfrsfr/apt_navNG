@@ -6,6 +6,7 @@
 // without one - along the painted guide lines (taxiway centrelines and
 // parking lead-in lines).
 
+#include "aptmap/Destination.h"
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapSymbols.h" // sizeClassForWingspan
 
@@ -71,5 +72,11 @@ struct RouteOptions {
 // network if the airport has one, else the guide lines in `geometry`.
 TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
                         const RouteOptions &options = {});
+
+// Plans from `from` to a destination (runway threshold / parking position);
+// for a parking position meant for a smaller size class than
+// options.aircraftClass a warning is added to TaxiRoute::warnings.
+TaxiRoute planTaxiRouteTo(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,
+                          const Destination &to, const RouteOptions &options = {});
 
 } // namespace aptmap

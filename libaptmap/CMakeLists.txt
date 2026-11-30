@@ -21,7 +21,7 @@ target_link_libraries(aptmap
 
 if(APTNAV_BUILD_VIEWER OR APTNAV_BUILD_PLUGIN)
     aptnav_add_imgui()
-    add_library(aptmap_imgui STATIC src/MapRenderer.cpp)
+    add_library(aptmap_imgui STATIC src/MapRenderer.cpp src/RouteSummary.cpp)
     add_library(AptNav::aptmap_imgui ALIAS aptmap_imgui)
     target_link_libraries(aptmap_imgui
         PUBLIC  AptNav::aptmap imgui

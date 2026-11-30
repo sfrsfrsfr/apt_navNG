@@ -11,6 +11,8 @@
 #include "aptmap/HoverDelay.h"
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapRenderer.h"
+#include "aptmap/MapSymbols.h"
+#include "aptmap/TaxiRouter.h"
 
 #include <atomic>
 #include <filesystem>
@@ -28,6 +30,7 @@ struct ViewerOptions {
     double                headingUpDeg = 0.0;
     double                metresPerPixel = 0.0; // 0 = fit airport
     bool                  taxiNetwork = false;
+    std::string           route;              // "FROM,TO[,CLASS]": plan once the airport is shown
 };
 
 class ViewerApp {
@@ -61,6 +64,11 @@ private:
     void drawAirportInfo();
     void drawMap(ImVec2 origin, ImVec2 size);
     void handleMapInput(ImVec2 origin, ImVec2 size);
+    // Taxi route section: From / To (runway ends, parking positions), aircraft class
+    void drawRoutePanel(float width);
+    bool routePointCombo(const char *id, aptmap::Destination &point);
+    void resetRoute();
+    void planRouteOption(); // ViewerOptions::route
 
     ViewerOptions options_;
 
@@ -91,6 +99,13 @@ private:
     std::string                    error_;
     std::string                    hoverText_;
     std::string                    sourceFile_;          // apt.dat the airport came from (shown on the map)
+
+    // Taxi route planning (per airport)
+    std::vector<aptmap::Destination>  runwayEnds_;
+    std::vector<aptmap::ParkingGroup> parkingGroups_;
+    aptmap::Destination               routeFrom_, routeTo_;
+    char                              routeClass_ = 0;   // aircraft size class, 0 = unknown
+    std::optional<aptmap::TaxiRoute>  route_;            // last "Plan route" result (also errors)
     int                            hoverParking_ = -1;   // parking position under the mouse this frame
     int                            hoverEdge_ = -1;      // else taxi network segment under the mouse
     aptmap::Vec2                   hoverPoint_{};        // mouse position in the map (px)

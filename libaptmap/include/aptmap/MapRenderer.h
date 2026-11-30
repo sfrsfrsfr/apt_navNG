@@ -5,6 +5,7 @@
 
 #include "aptmap/MapSymbols.h"
 #include "aptmap/Camera.h"
+#include "aptmap/Destination.h"
 #include "aptmap/MapGeometry.h"
 #include "aptmap/MapLayers.h"
 
@@ -58,6 +59,12 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &geometry, const Camera &cam
 
 // Colour of a parking position symbol (by operation type).
 ImU32 parkingColour(const MapStyle &style, ParkingUse use);
+// Route end point marker: a ring in `colour` with `name` above it, at any zoom.
+void drawDestinationMarker(ImDrawList &dl, const MapStyle &style, ImVec2 at, const std::string &name, ImU32 colour,
+                           ImVec2 origin, ImVec2 size);
+
+// Colour of a route end point: its parking colour, white for a runway end. Requires d.valid(g).
+ImU32 destinationColour(const MapStyle &style, const MapGeometry &g, const Destination &d);
 
 // Hover label (text may have several lines) centred above a symbol of
 // `symbolPx` at screen point `at` (below it if there is no room), kept inside

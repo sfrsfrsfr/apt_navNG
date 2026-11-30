@@ -537,4 +537,23 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
     return route;
 }
 
+TaxiRoute planTaxiRouteTo(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,
+                          const Destination &to, const RouteOptions &opt)
+{
+    if (!to.valid(geometry)) {
+        TaxiRoute route;
+        route.error = "No destination.";
+        return route;
+    }
+    TaxiRoute route = planTaxiRoute(airport, geometry, from, to.position(geometry), opt);
+    if (route.ok && opt.aircraftClass && to.kind == Destination::Kind::Parking) {
+        const char stand = geometry.startups[static_cast<std::size_t>(to.index)].widthClass;
+        if (stand >= 'A' && stand <= 'F' && stand < opt.aircraftClass) {
+            route.warnings.push_back(to.name(geometry) + " is for aircraft up to class " + stand +
+                                     "; this aircraft is class " + opt.aircraftClass + ".");
+        }
+    }
+    return route;
+}
+
 } // namespace aptmap
