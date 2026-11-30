@@ -38,17 +38,18 @@ void SettingsWindow::buildUi()
     changed |= ImGui::Checkbox("Show automatically after landing", &s.autoShow);
     ImGui::BeginDisabled(!s.autoShow);
     label("Auto show map");
-    static const char *const sizeNames[] = {"Normal", "Enlarged", "Last used"};
-    int size = static_cast<int>(s.autoShowSize);
-    if (ImGui::Combo("##autosize", &size, sizeNames, IM_ARRAYSIZE(sizeNames))) {
-        s.autoShowSize = static_cast<AutoShowSize>(size);
+    ImGui::SetItemTooltip("Size of the map shown after landing. Last used: as it was when it closed");
+    static int e = static_cast<int>(s.autoShowSize);
+    ImGui::RadioButton("Normal", &e, 0); ImGui::SameLine();
+    ImGui::RadioButton("Enlarged", &e, 1); ImGui::SameLine();
+    ImGui::RadioButton("Last used", &e, 2);
+    if ( e != static_cast<int>(s.autoShowSize)) {
+        s.autoShowSize = static_cast<AutoShowSize>(e);
         changed = true;
     }
-    ImGui::SetItemTooltip("Size of the map shown after landing. Last used: as it was when it closed\n"
-                          "(normal after an X-Plane start)");
     ImGui::EndDisabled();
 
-    ImGui::SeparatorText("View");
+    ImGui::SeparatorText("View (Normal map)");
     int mode = s.viewMode == ViewMode::FollowAircraft ? 1 : 0;
     if (ImGui::RadioButton("Whole airport", &mode, 0)) {
         changed = true;
@@ -110,10 +111,11 @@ void SettingsWindow::buildUi()
             lockedRatio_ = 0.0; // re-captured from the current size
             changed = true;
         }
-        label("Enlarged size max");
+        label("Enlarged map size max");
         changed |= ImGui::SliderInt("##enlarge", &s.enlargeMaxPercent, 30, 100, "%d %% of screen", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SetItemTooltip("Enlarged map (menu / command toggle_size): the whole airport, as large as needed for\n"
-                            "readable taxiway names, but at most this share of the screen (never below the normal size)");
+        ImGui::TextWrapped("Enlarged map : the whole airport, as large as needed for "
+                            "readable taxiway names, but at most this share of the screen "
+                            "(never below the Normal map size)");
     }
     if (ImGui::CollapsingHeader("Transparency", ImGuiTreeNodeFlags_None)) {
         // Shown as transparency (0 % = solid); stored as opacity
@@ -147,22 +149,39 @@ void SettingsWindow::buildUi()
             changed |= ImGui::Checkbox(b, vb);
         };
         ImGui::PushID(which); // distinct widget ids per set
-        pair("Boundary", &l.boundary, "Pavements", &l.pavements);
+        pair("Taxi lines", &l.taxiLines, "Taxiway names", &l.taxiwayLabels);
+        pair("Parking spots", &l.startups, "Parking names", &l.startupLabels);
         pair("Runways", &l.runways, "Runway names", &l.runwayLabels);
-        pair("Taxi lines", &l.taxiLines, "Taxi network", &l.taxiNetwork);
-        pair("Taxiway names", &l.taxiwayLabels, "Parking", &l.startups);
-        pair("Parking names", &l.startupLabels, "Multiplayer", &l.traffic);
+        pair("Boundary", &l.boundary, "Pavements", &l.pavements);
+        changed |= ImGui::Checkbox("Traffic", &l.traffic);
         ImGui::PopID();
     }
-    if (ImGui::Button("Reset to defaults")) {
-        const Settings defaults;
-        // keep the window where it is; reset everything else
-        Settings reset = defaults;
-        reset.windowLeft = s.windowLeft;
-        reset.windowTop = s.windowTop;
-        s = reset;
-        lockedRatio_ = 0.0; // ratio of the default size
-        changed = true;
+    ImGui::TextUnformatted("  ");
+    if (ImGui::Button("Reset to defaults..")) {
+        ImGui::OpenPopup("Reset to defaults?");
+    }
+
+    // Always center this window when appearing
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+
+    if (ImGui::BeginPopupModal("Reset to defaults?", NULL, ImGuiWindowFlags_AlwaysAutoResize)) {
+        ImGui::Text("Are you sure?");
+        if (ImGui::Button("OK", ImVec2(120, 0))) {
+            ImGui::CloseCurrentPopup();
+            const Settings defaults;
+            // keep the window where it is; reset everything else
+            Settings reset = defaults;
+            reset.windowLeft = s.windowLeft;
+            reset.windowTop = s.windowTop;
+            s = reset;
+            lockedRatio_ = 0.0; // ratio of the default size
+            changed = true;
+        }
+        ImGui::SetItemDefaultFocus();
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel", ImVec2(120, 0))) { ImGui::CloseCurrentPopup(); }
+        ImGui::EndPopup();
     }
 
     fitHeightToContent();

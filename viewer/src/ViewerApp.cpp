@@ -576,7 +576,7 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::TextDisabled("Drag: pan  Wheel: zoom  Right-drag: rotate");
     }
 
-    if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_None)) {
         if (ImGui::Checkbox("Boundary", &layers_.boundary) && autoFit_) {
             fitPending_ = true; // the fitted area depends on it
         }
@@ -606,43 +606,46 @@ void ViewerApp::drawSidePanel(float width)
 void ViewerApp::drawAirportInfo()
 {
     const auto &a = *airport_;
-    ImGui::Text("%s  %s", a.ident.c_str(), a.name.c_str());
-    const std::string icao = a.icaoCode();
-    ImGui::TextDisabled("ICAO %s   elevation %.0f ft", icao.empty() ? "-" : icao.c_str(), a.elevationFt);
-    if (a.hasReference) {
-        ImGui::TextDisabled("%.5f %.5f", a.reference.lat, a.reference.lon);
-    }
-
-    if (!geometry_.runways.empty() &&
-        ImGui::BeginTable("runways", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
-        ImGui::TableSetupColumn("Runway");
-        ImGui::TableSetupColumn("Length");
-        ImGui::TableSetupColumn("Width");
-        ImGui::TableSetupColumn("Surface");
-        ImGui::TableHeadersRow();
-        for (const auto &r : geometry_.runways) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::Text("%s/%s", r.names[0].c_str(), r.names[1].c_str());
-            ImGui::TableNextColumn();
-            ImGui::Text("%.0f m", r.lengthM);
-            ImGui::TableNextColumn();
-            ImGui::Text("%.0f m", r.widthM);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(surfaceName(r.surface));
+    const std::string ainfo = a.ident + " " + a.name;
+    if (ImGui::TreeNode(ainfo.c_str())) {
+        const std::string icao = a.icaoCode();
+        ImGui::TextDisabled("ICAO %s   elevation %.0f ft", icao.empty() ? "-" : icao.c_str(), a.elevationFt);
+        if (a.hasReference) {
+            ImGui::TextDisabled("%.5f %.5f", a.reference.lat, a.reference.lon);
         }
-        ImGui::EndTable();
-    }
 
-    if (!a.frequencies.empty() && ImGui::CollapsingHeader("Frequencies")) {
-        for (const auto &f : a.frequencies) {
-            ImGui::Text("%-9s %3u.%03u  %s", frequencyName(f.type), f.kHz / 1000, f.kHz % 1000, f.name.c_str());
+        if (!geometry_.runways.empty() &&
+            ImGui::BeginTable("runways", 4, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
+            ImGui::TableSetupColumn("Runway");
+            ImGui::TableSetupColumn("Length");
+            ImGui::TableSetupColumn("Width");
+            ImGui::TableSetupColumn("Surface");
+            ImGui::TableHeadersRow();
+            for (const auto &r : geometry_.runways) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::Text("%s/%s", r.names[0].c_str(), r.names[1].c_str());
+                ImGui::TableNextColumn();
+                ImGui::Text("%.0f m", r.lengthM);
+                ImGui::TableNextColumn();
+                ImGui::Text("%.0f m", r.widthM);
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(surfaceName(r.surface));
+            }
+            ImGui::EndTable();
         }
+
+        if (!a.frequencies.empty() && ImGui::CollapsingHeader("Frequencies")) {
+            for (const auto &f : a.frequencies) {
+                ImGui::Text("%-9s %3u.%03u  %s", frequencyName(f.type), f.kHz / 1000, f.kHz % 1000, f.name.c_str());
+            }
+        }
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextWrapped("%zu pavements, %zu lines, %zu taxi edges, %zu parking", a.pavements.size(),
+                        geometry_.lines.size(), a.taxiEdges.size(), a.startupLocations.size());
+        ImGui::PopStyleColor();
+        ImGui::TreePop();
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-    ImGui::TextWrapped("%zu pavements, %zu lines, %zu taxi edges, %zu parking", a.pavements.size(),
-                       geometry_.lines.size(), a.taxiEdges.size(), a.startupLocations.size());
-    ImGui::PopStyleColor();
 }
 
 void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
