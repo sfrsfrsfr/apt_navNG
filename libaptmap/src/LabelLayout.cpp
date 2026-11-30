@@ -23,7 +23,7 @@ bool LabelLayout::tryPlace(const LabelBox &b)
 }
 
 LabelFit fitTaxiwayLabels(const MapGeometry &g, const MapLayers &layers, double metresPerPixel, float fontSize,
-                          const TextMeasure &measure)
+                          const TextMeasure &measure, double labelSpacingM)
 {
     LabelFit fit;
     if (!layers.taxiwayLabels || g.taxiwayLabels.empty() || !(metresPerPixel > 0.0)) {
@@ -57,7 +57,8 @@ LabelFit fitTaxiwayLabels(const MapGeometry &g, const MapLayers &layers, double 
         }
     }
     for (const auto &l : g.taxiwayLabels) {
-        if (l.text.empty()) {
+        const bool shown = labelSpacingM >= 0.0 ? l.spacingM >= labelSpacingM : taxiwayLabelShown(l, metresPerPixel);
+        if (l.text.empty() || !shown) {
             continue;
         }
         if (place(screen(l.pos), l.text)) {
@@ -76,7 +77,9 @@ double readableMetresPerPixel(const MapGeometry &g, const MapLayers &layers, flo
     constexpr double kFinest = 0.3;
     double mpp = kCoarsest;
     for (; mpp > kFinest; mpp *= 0.9) {
-        const LabelFit fit = fitTaxiwayLabels(g, layers, mpp, fontSize, measure);
+        // A fixed set (the widest spacing): the labels added when zooming in
+        // further are extras, not what has to be readable
+        const LabelFit fit = fitTaxiwayLabels(g, layers, mpp, fontSize, measure, kTaxiLabelMaxSpacingM);
         const int total = fit.placed + fit.hidden;
         if (total == 0) {
             return 0.0;

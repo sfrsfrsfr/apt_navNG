@@ -416,6 +416,7 @@ struct Builder {
             nodes.emplace(n.id, local(n.pos));
         }
 
+        std::vector<std::pair<int, int>> ends; // taxi node ids of each g.taxiEdges entry
         for (const auto &e : apt.taxiEdges) {
             auto a = nodes.find(e.from), b = nodes.find(e.to);
             if (a == nodes.end() || b == nodes.end()) {
@@ -425,41 +426,122 @@ struct Builder {
             g.bounds.add(s.a);
             g.bounds.add(s.b);
             g.taxiEdges.push_back(std::move(s));
+            ends.emplace_back(e.from, e.to);
+        }
+        addTaxiwayLabels(ends);
+    }
+
+    // Label candidates: one per stretch of a named taxiway - the edges between
+    // two junctions (a node where another taxiway or a runway meets it, or
+    // where it branches or ends) - at the middle of the stretch. Per name the
+    // longest stretches rank first; Label::spacingM thins them out by scale.
+    // (Labelling single edges instead left e.g. a short stretch between two
+    // parallel taxiways without a name when a longer edge of the same
+    // taxiway was near.)
+    static constexpr float kMinLabelledStretchM = 10.0f;
+    void addTaxiwayLabels(const std::vector<std::pair<int, int>> &ends)
+    {
+        // Names meeting at each node; edges of each name at each node
+        std::unordered_map<int, std::vector<const std::string *>> namesAt;
+        std::unordered_map<std::string, std::unordered_map<int, std::vector<std::size_t>>> edgesAt;
+        for (std::size_t i = 0; i < g.taxiEdges.size(); ++i) {
+            const auto &e = g.taxiEdges[i];
+            const std::string *key = e.isRunway ? nullptr : &e.name; // runways all alike: any one meets
+            for (const int n : {ends[i].first, ends[i].second}) {
+                auto &v = namesAt[n];
+                const bool known = std::any_of(v.begin(), v.end(), [&](const std::string *x) {
+                    return x == key || (x && key && *x == *key);
+                });
+                if (!known && (e.isRunway || !e.name.empty())) {
+                    v.push_back(key);
+                }
+                if (!e.isRunway && !e.name.empty()) {
+                    edgesAt[e.name][n].push_back(i);
+                }
+            }
         }
 
-        // Label candidates: named taxiway edges, longest first per name; a label
-        // is skipped if the same name already has one close by.
-        std::vector<std::size_t> candidates;
+        struct Stretch {
+            std::string name;
+            Vec2        mid;
+            float       len;
+            std::size_t first; // lowest edge index: deterministic order
+        };
+        std::vector<Stretch> stretches;
+        std::vector<char> done(g.taxiEdges.size(), 0);
         for (std::size_t i = 0; i < g.taxiEdges.size(); ++i) {
-            if (!g.taxiEdges[i].isRunway && !g.taxiEdges[i].name.empty()) {
-                candidates.push_back(i);
+            const auto &e0 = g.taxiEdges[i];
+            if (done[i] || e0.isRunway || e0.name.empty()) {
+                continue;
             }
+            const auto &at = edgesAt[e0.name];
+            auto junction = [&](int n) { return namesAt[n].size() > 1 || at.at(n).size() != 2; };
+            // Walk from edge i both ways to the junctions
+            std::vector<std::size_t> chain{i};
+            done[i] = 1;
+            std::vector<Vec2> pts{e0.a, e0.b};
+            for (int dir = 0; dir < 2; ++dir) {
+                int node = dir == 0 ? ends[i].second : ends[i].first;
+                std::size_t from = i;
+                while (!junction(node)) {
+                    const auto &two = at.at(node);
+                    const std::size_t next = two[0] == from ? two[1] : two[0];
+                    if (done[next]) {
+                        break; // closed loop
+                    }
+                    done[next] = 1;
+                    chain.push_back(next);
+                    const auto &ne = g.taxiEdges[next];
+                    const bool forward = ends[next].first == node;
+                    const Vec2 p = forward ? ne.b : ne.a;
+                    if (dir == 0) {
+                        pts.push_back(p);
+                    } else {
+                        pts.insert(pts.begin(), p);
+                    }
+                    node = forward ? ends[next].second : ends[next].first;
+                    from = next;
+                }
+            }
+            float total = 0.0f;
+            for (std::size_t k = 1; k < pts.size(); ++k) {
+                total += length(pts[k] - pts[k - 1]);
+            }
+            Vec2 mid = pts.front();
+            float half = total * 0.5f;
+            for (std::size_t k = 1; k < pts.size(); ++k) {
+                const float l = length(pts[k] - pts[k - 1]);
+                if (half <= l) {
+                    mid = l > 0.0f ? pts[k - 1] + (pts[k] - pts[k - 1]) * (half / l) : pts[k];
+                    break;
+                }
+                half -= l;
+            }
+            stretches.push_back({e0.name, mid, total, *std::min_element(chain.begin(), chain.end())});
         }
-        auto edgeLen = [this](std::size_t i) { return length(g.taxiEdges[i].b - g.taxiEdges[i].a); };
-        std::sort(candidates.begin(), candidates.end(), [&](std::size_t x, std::size_t y) {
-            const auto &nx = g.taxiEdges[x].name, &ny = g.taxiEdges[y].name;
-            if (nx != ny) {
-                return nx < ny;
+        std::sort(stretches.begin(), stretches.end(), [](const Stretch &x, const Stretch &y) {
+            if (x.name != y.name) {
+                return x.name < y.name;
             }
-            const float lx = edgeLen(x), ly = edgeLen(y);
-            return lx != ly ? lx > ly : x < y; // file order breaks ties: deterministic labels
+            return x.len != y.len ? x.len > y.len : x.first < y.first;
         });
 
-        const auto spacing = static_cast<float>(opt.taxiLabelSpacingM);
+        // All stretches get a label; its spacing (to the labels ranking before
+        // it) decides from which scale on it is shown
         std::size_t groupStart = 0;
-        for (std::size_t i = 0; i < candidates.size(); ++i) {
-            const auto &e = g.taxiEdges[candidates[i]];
-            if (i > 0 && e.name != g.taxiEdges[candidates[i - 1]].name) {
+        for (std::size_t i = 0; i < stretches.size(); ++i) {
+            const Stretch &st = stretches[i];
+            if (i > 0 && st.name != stretches[i - 1].name) {
                 groupStart = g.taxiwayLabels.size();
             }
-            const Vec2 pos = (e.a + e.b) * 0.5f;
-            bool near = false;
-            for (std::size_t k = groupStart; k < g.taxiwayLabels.size() && !near; ++k) {
-                near = length(g.taxiwayLabels[k].pos - pos) < spacing;
+            if (st.len < kMinLabelledStretchM) {
+                continue; // a piece inside a junction
             }
-            if (!near) {
-                g.taxiwayLabels.push_back({pos, e.name});
+            Label l{st.mid, st.name};
+            for (std::size_t k = groupStart; k < g.taxiwayLabels.size(); ++k) {
+                l.spacingM = std::min(l.spacingM, length(g.taxiwayLabels[k].pos - st.mid));
             }
+            g.taxiwayLabels.push_back(std::move(l));
         }
     }
 

@@ -454,7 +454,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     // Overlap avoidance keeps this readable, so names stay on even for small windows
     if (layers.taxiwayLabels && mpp < 20.0f) {
         for (const auto &l : g.taxiwayLabels) {
-            if (view.contains(l.pos)) {
+            if (view.contains(l.pos) && taxiwayLabelShown(l, mpp)) {
                 labels.place(x(l.pos), l.text, st.labelText);
             }
         }

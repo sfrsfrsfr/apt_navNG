@@ -265,8 +265,8 @@ TEST_CASE("geometry: same line class with different widths is split", "[map]")
 
 TEST_CASE("geometry: taxi network and taxiway labels", "[map]")
 {
-    // Taxiway A: three 200 m edges in a row + one short edge; spacing 300 m
-    // -> labels on the longest edges at least 300 m apart.
+    // Taxiway A: three edges in a row east (x 0, 200, 420, 640), crossed by C at
+    // x 200 and 420 (C: two 100 m stubs north) -> A stretches between the junctions
     char text[2048];
     std::snprintf(text, sizeof text,
                   "1 0 0 0 XGEO Geo\n"
@@ -276,6 +276,8 @@ TEST_CASE("geometry: taxi network and taxiway labels", "[map]")
                   "1201 0 %.9f both 2\n"
                   "1201 0 %.9f both 3\n"
                   "1201 0 %.9f both 4\n"
+                  "1201 %.9f %.9f both 5\n"
+                  "1201 %.9f %.9f both 6\n"
                   "1202 0 1 twoway taxiway A\n"
                   "1204 departure 09\n"
                   "1202 1 2 twoway taxiway A\n"
@@ -283,11 +285,13 @@ TEST_CASE("geometry: taxi network and taxiway labels", "[map]")
                   "1202 3 4 twoway taxiway_B B\n"
                   "1202 0 4 twoway runway 09/27\n"
                   "1202 0 99 twoway taxiway Z\n"   // unknown node: skipped
+                  "1202 1 5 twoway taxiway C\n"
+                  "1202 2 6 twoway taxiway C\n"
                   "99\n",
-                  200 * kM, 400 * kM, 600 * kM, 650 * kM);
+                  200 * kM, 420 * kM, 640 * kM, 690 * kM, 100 * kM, 200 * kM, 100 * kM, 420 * kM);
     const auto g = buildMapGeometry(parse(text));
 
-    REQUIRE(g.taxiEdges.size() == 5);
+    REQUIRE(g.taxiEdges.size() == 7);
     CHECK(g.taxiEdges[0].inActiveZone);
     CHECK_FALSE(g.taxiEdges[1].inActiveZone);
     CHECK(g.taxiEdges[4].isRunway);
@@ -299,18 +303,39 @@ TEST_CASE("geometry: taxi network and taxiway labels", "[map]")
     for (const auto &l : g.taxiwayLabels) {
         names.push_back(l.text);
     }
-    // A: three equal edges centred at y = 100, 300, 500. Ties go by file order:
-    // 100 is placed, 300 is only 200 m away (skipped), 500 is 400 m away (placed).
-    CHECK(std::count(names.begin(), names.end(), "A") == 2);
-    CHECK(std::count(names.begin(), names.end(), "B") == 1);
-    CHECK(std::count(names.begin(), names.end(), "09/27") == 0);   // runway edges not labelled
-    for (std::size_t i = 0; i < g.taxiwayLabels.size(); ++i) {
-        for (std::size_t k = i + 1; k < g.taxiwayLabels.size(); ++k) {
-            if (g.taxiwayLabels[i].text == g.taxiwayLabels[k].text) {
-                CHECK(length(g.taxiwayLabels[i].pos - g.taxiwayLabels[k].pos) >= 300.0f);
+    // A: stretches x 0..200, 200..420 (junctions with C), 420..640, each
+    // labelled in its middle (100, 310, 530)
+    auto labelsOf = [](const MapGeometry &geo, const std::string &name, double mpp) {
+        std::vector<float> xs;
+        for (const auto &l : geo.taxiwayLabels) {
+            if (l.text == name && taxiwayLabelShown(l, mpp)) {
+                xs.push_back(l.pos.x - geo.taxiEdges[0].a.x);
             }
         }
-    }
+        std::sort(xs.begin(), xs.end());
+        return xs;
+    };
+    const auto a = labelsOf(g, "A", 0.5);
+    REQUIRE(a.size() == 3);
+    CHECK(a[0] == Approx(100).margin(0.5));
+    CHECK(a[1] == Approx(310).margin(0.5));
+    CHECK(a[2] == Approx(530).margin(0.5));
+    CHECK(labelsOf(g, "C", 0.5).size() == 2);
+    // Thinned out by scale: the longest stretches rank first (200..420 and
+    // 420..640 tie: file order). Spacing 60 px, at most 300 m:
+    // 3.6 m/px = 216 m: 310 and 530 (220 m apart), not 100 (210 m from 310)
+    const auto a18 = labelsOf(g, "A", 3.6);
+    REQUIRE(a18.size() == 2);
+    CHECK(a18[0] == Approx(310).margin(0.5));
+    CHECK(a18[1] == Approx(530).margin(0.5));
+    CHECK(labelsOf(g, "C", 3.6).size() == 2); // stubs 220 m apart
+    // 5 m/px (300 m): one label per taxiway here
+    CHECK(labelsOf(g, "A", 5.0).size() == 1);
+    CHECK(labelsOf(g, "C", 5.0).size() == 1);
+    CHECK(taxiwayLabelSpacingM(1.0) == Approx(60.0));
+    CHECK(taxiwayLabelSpacingM(10.0) == Approx(300.0));
+    CHECK(std::count(names.begin(), names.end(), "B") == 1);
+    CHECK(std::count(names.begin(), names.end(), "09/27") == 0);   // runway edges not labelled
 }
 
 TEST_CASE("geometry: empty airport still has bounds", "[map]")

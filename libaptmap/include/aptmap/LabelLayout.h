@@ -49,13 +49,18 @@ struct LabelFit {
 
 // Lays out the whole airport north up at `metresPerPixel` in drawMap's order:
 // runway and helipad names first (they win overlaps), then taxiway names.
-// Counts the taxiway labels only.
+// Counts the taxiway labels only. Taxiway labels are thinned out like
+// drawMap's (taxiwayLabelShown at `metresPerPixel`), or - labelSpacingM >= 0 -
+// as at a scale whose spacing is labelSpacingM.
 LabelFit fitTaxiwayLabels(const MapGeometry &geometry, const MapLayers &layers, double metresPerPixel,
-                          float fontSize, const TextMeasure &measure);
+                          float fontSize, const TextMeasure &measure,
+                          double labelSpacingM = -1.0);
 
 // Coarsest scale (m/px, north up) at which at most `maxHidden` (fraction) of
 // the taxiway labels are hidden by overlaps; searched in 10 % steps between
-// the scale where taxiway labels appear at all (20 m/px) and 0.3 m/px.
+// the scale where taxiway labels appear at all (20 m/px) and 0.3 m/px. Uses
+// the labels shown at the widest spacing (kTaxiLabelMaxSpacingM) at every
+// scale: those added when zooming in further need not fit.
 // 0 if there are no taxiway labels to show (none in the data, or layer off).
 double readableMetresPerPixel(const MapGeometry &geometry, const MapLayers &layers, float fontSize,
                               const TextMeasure &measure, double maxHidden = 0.05);

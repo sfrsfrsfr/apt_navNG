@@ -9,7 +9,9 @@
 
 #include "aptdat/Airport.h"
 
+#include <algorithm>
 #include <array>
+#include <limits>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -140,7 +142,26 @@ struct StartupShape {
 struct Label {
     Vec2        pos;
     std::string text;
+    // Taxiway labels: distance (m) to the nearest label of the same taxiway
+    // that ranks before this one (a longer stretch); infinite for the first.
+    // Shown only at scales whose spacing (taxiwayLabelSpacingM) is no more.
+    float       spacingM = std::numeric_limits<float>::infinity();
 };
+
+// Minimum distance between labels of the same taxiway at `metresPerPixel`:
+// kTaxiLabelSpacingPx on screen, at most kTaxiLabelMaxSpacingM - so zoomed in,
+// every stretch between junctions gets its name, zoomed out fewer do.
+constexpr double kTaxiLabelSpacingPx = 60.0;
+constexpr double kTaxiLabelMaxSpacingM = 300.0;
+inline double taxiwayLabelSpacingM(double metresPerPixel)
+{
+    return std::min(kTaxiLabelSpacingPx * metresPerPixel, kTaxiLabelMaxSpacingM);
+}
+// Whether taxiway label `l` is shown at `metresPerPixel`.
+inline bool taxiwayLabelShown(const Label &l, double metresPerPixel)
+{
+    return l.spacingM >= taxiwayLabelSpacingM(metresPerPixel);
+}
 
 struct MapGeometry {
     LocalProjection                projection;
@@ -151,7 +172,7 @@ struct MapGeometry {
     std::vector<LineShape>         lines;
     std::vector<LightShape>        edgeLights;     // taxiway edge lights (102 / 106)
     std::vector<TaxiEdgeShape>     taxiEdges;
-    std::vector<Label>             taxiwayLabels;  // one per taxiway stretch
+    std::vector<Label>             taxiwayLabels;  // one per taxiway stretch between junctions (see Label::spacingM)
     std::vector<StartupShape>      startups;
     Bounds                         bounds;
     Bounds                         contentBounds;  // bounds without the airport boundary (else = bounds)
@@ -167,7 +188,6 @@ std::vector<Vec2> convexHull(std::vector<Vec2> points);
 struct GeometryOptions {
     double curveSegmentM = 2.0;      // Bezier flattening step
     double coarseCurveSegmentM = 8.0; // flattening step of the coarse pavement meshes
-    double taxiLabelSpacingM = 300;  // min. distance between labels of the same taxiway
 };
 
 MapGeometry buildMapGeometry(const aptdat::Airport &airport, const GeometryOptions &options = {});
