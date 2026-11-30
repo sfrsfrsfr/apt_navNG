@@ -92,7 +92,9 @@ the settings window.
   lines (centrelines and parking lead-in lines; line ends within 6 m of another
   line join it). The route is drawn on the map in magenta; the window lists the
   taxiways along it and its length. Not more than 300 m between the aircraft or
-  the destination and the taxiways. Aircraft size: the ICAO class from the
+  the destination and the taxiways (both are connected to every taxiway within
+  40 m of the nearest one, so a stand next to its one-way exit lane is still
+  reached over its entry lane). Aircraft size: the ICAO class from the
   wingspan (TCAS wake data `wing_span_m`, slot 0; A < 15 m ... F); taxiways of
   a smaller width class (`taxiway_X` in the network) are avoided, and if there
   is no route without them they are used and listed as too narrow; a parking

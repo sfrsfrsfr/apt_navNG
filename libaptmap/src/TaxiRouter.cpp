@@ -232,54 +232,67 @@ Graph linesGraph(const MapGeometry &g, const RouteOptions &opt)
     return graph;
 }
 
-// Connects point p to the nearest segment: a node at p linked to the
-// segment's end node if the nearest point is (within 0.5 m) one of them - a
-// junction, so all its taxiways are open - else to a new node splitting the
-// segment. Returns the node at p, -1 if farther than maxM. `segmentOut`, `tOut`
-// and `onOut` (the node on the graph) for start and end on one segment.
-int attach(Graph &graph, Vec2 p, double maxM, bool isStart, int &segmentOut, double &tOut, int &onOut)
+// Where a point is connected to a segment
+struct Attachment {
+    int    seg;
+    double t;   // position along the segment (0 = a, 1 = b)
+    int    on;  // node on the graph: the segment's end node (junction) or a new split node
+};
+
+// Connects point p to the segments near it (see RouteOptions::attachSlackM):
+// a node at p, linked to a node on each segment - its end node if the nearest
+// point is (within 0.5 m) one of them, a junction with all its taxiways open,
+// else a new node splitting the segment. Returns the node at p, -1 if the
+// nearest segment is farther than maxAttachM.
+int attach(Graph &graph, Vec2 p, const RouteOptions &opt, bool isStart, std::vector<Attachment> &out)
 {
-    double best = maxM;
-    int bestSeg = -1;
-    double bestT = 0.0;
+    struct Candidate {
+        double d, t;
+        int    seg;
+    };
+    std::vector<Candidate> cand;
+    double best = opt.maxAttachM;
     for (std::size_t s = 0; s < graph.segments.size(); ++s) {
         const Segment &seg = graph.segments[s];
         double t;
         const double d = project(p, graph.nodes[static_cast<std::size_t>(seg.a)], graph.nodes[static_cast<std::size_t>(seg.b)], t);
-        if (d < best) {
-            best = d;
-            bestSeg = static_cast<int>(s);
-            bestT = t;
+        if (d <= opt.maxAttachM) {
+            cand.push_back({d, t, static_cast<int>(s)});
+            best = std::min(best, d);
         }
     }
-    segmentOut = bestSeg;
-    tOut = bestT;
-    if (bestSeg < 0) {
+    if (cand.empty()) {
         return -1;
     }
-    const Segment seg = graph.segments[static_cast<std::size_t>(bestSeg)]; // copy: addNode may reallocate
-    const Vec2 a = graph.nodes[static_cast<std::size_t>(seg.a)], b = graph.nodes[static_cast<std::size_t>(seg.b)];
-    const double segLen = length(b - a);
-    int on;
-    if (bestT * segLen < 0.5) {
-        on = seg.a;
-    } else if ((1.0 - bestT) * segLen < 0.5) {
-        on = seg.b;
-    } else {
-        on = graph.addNode(a + (b - a) * static_cast<float>(bestT));
-        graph.link(seg.a, on, seg.factor, seg.name, seg.width);
-        graph.link(on, seg.b, seg.factor, seg.name, seg.width);
-        if (!seg.oneWay) {
-            graph.link(on, seg.a, seg.factor, seg.name, seg.width);
-            graph.link(seg.b, on, seg.factor, seg.name, seg.width);
-        }
-    }
-    onOut = on;
+    std::sort(cand.begin(), cand.end(), [](const Candidate &x, const Candidate &y) { return x.d < y.d; });
     const int at = graph.addNode(p);
-    if (isStart) {
-        graph.link(at, on, 1.0, -1);
-    } else {
-        graph.link(on, at, 1.0, -1);
+    for (const Candidate &c : cand) {
+        if (c.d > best + opt.attachSlackM || static_cast<int>(out.size()) >= opt.maxAttachSegments) {
+            break;
+        }
+        const Segment seg = graph.segments[static_cast<std::size_t>(c.seg)]; // copy: addNode may reallocate
+        const Vec2 a = graph.nodes[static_cast<std::size_t>(seg.a)], b = graph.nodes[static_cast<std::size_t>(seg.b)];
+        const double segLen = length(b - a);
+        int on;
+        if (c.t * segLen < 0.5) {
+            on = seg.a;
+        } else if ((1.0 - c.t) * segLen < 0.5) {
+            on = seg.b;
+        } else {
+            on = graph.addNode(a + (b - a) * static_cast<float>(c.t));
+            graph.link(seg.a, on, seg.factor, seg.name, seg.width);
+            graph.link(on, seg.b, seg.factor, seg.name, seg.width);
+            if (!seg.oneWay) {
+                graph.link(on, seg.a, seg.factor, seg.name, seg.width);
+                graph.link(seg.b, on, seg.factor, seg.name, seg.width);
+            }
+        }
+        if (isStart) {
+            graph.link(at, on, opt.attachCostFactor, -1);
+        } else {
+            graph.link(on, at, opt.attachCostFactor, -1);
+        }
+        out.push_back({c.seg, c.t, on});
     }
     return at;
 }
@@ -305,26 +318,30 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
         return route;
     }
 
-    int startSeg, endSeg, startOn, endOn;
-    double startT, endT;
-    const int start = attach(graph, from, opt.maxAttachM, true, startSeg, startT, startOn);
+    std::vector<Attachment> startAt, endAt;
+    const int start = attach(graph, from, opt, true, startAt);
     if (start < 0) {
         route.error = "The aircraft is too far from the taxiways.";
         return route;
     }
-    const int end = attach(graph, to, opt.maxAttachM, false, endSeg, endT, endOn);
+    const int end = attach(graph, to, opt, false, endAt);
     if (end < 0) {
         route.error = "The destination is too far from the taxiways.";
         return route;
     }
-    if (startSeg == endSeg && startOn != endOn) {
-        // Both on one segment: also straight along it (if its direction allows)
-        const Segment &seg = graph.segments[static_cast<std::size_t>(startSeg)];
-        if (!seg.oneWay || startT <= endT) {
-            graph.link(startOn, endOn, seg.factor, seg.name, seg.width);
-        }
-        if (!seg.oneWay || endT <= startT) {
-            graph.link(endOn, startOn, seg.factor, seg.name, seg.width);
+    for (const Attachment &sa : startAt) {
+        for (const Attachment &ea : endAt) {
+            if (sa.seg != ea.seg || sa.on == ea.on) {
+                continue;
+            }
+            // Both on one segment: also straight along it (if its direction allows)
+            const Segment &seg = graph.segments[static_cast<std::size_t>(sa.seg)];
+            if (!seg.oneWay || sa.t <= ea.t) {
+                graph.link(sa.on, ea.on, seg.factor, seg.name, seg.width);
+            }
+            if (!seg.oneWay || ea.t <= sa.t) {
+                graph.link(ea.on, sa.on, seg.factor, seg.name, seg.width);
+            }
         }
     }
 

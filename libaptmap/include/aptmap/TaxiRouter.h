@@ -37,6 +37,13 @@ struct TaxiRoute {
 struct RouteOptions {
     double runwayCostFactor = 5.0;  // runway edges count this many times their length
     double maxAttachM = 300.0;      // from / to farther than this from the graph: no route
+    // From / to are connected to every segment within the nearest distance +
+    // attachSlackM (up to maxAttachSegments), so that e.g. a stand whose nearest
+    // edge is its one-way exit lane is still reached over its entry lane. The
+    // connections count attachCostFactor x their length (nearest preferred).
+    double attachSlackM = 40.0;
+    int    maxAttachSegments = 6;
+    double attachCostFactor = 2.0;
     double lineSnapM = 6.0;         // guide lines: an end this close to another line joins it
     double lineMergeM = 1.5;        // guide lines: points this close are one node
     // ICAO size class of the aircraft ('A'..'F', 0 = unknown: no check).

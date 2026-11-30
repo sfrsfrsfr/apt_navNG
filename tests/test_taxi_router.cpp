@@ -165,3 +165,37 @@ TEST_CASE("taxi route: size class from the wingspan", "[route]")
     CHECK(sizeClassForWingspan(79.8) == 'F');   // A380
     CHECK(sizeClassForWingspan(90.0) == 'F');
 }
+
+TEST_CASE("taxi route: stand next to its one-way exit lane is reached over its entry lane", "[route]")
+{
+    // Taxiway A along y = 0 (nodes at x = 0, 60, 160, 200). Entry lane L1
+    // two-way from (60,0) to a dead end at (90,50); exit lane L2 one-way from
+    // a dead end at (120,50) to (160,0). The stand at (112,55) is nearest to
+    // the exit lane (which cannot be entered), the entry lane is a bit farther.
+    char text[2048];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XSTD Stand\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 0 both 0\n"
+                  "1201 0 %.9f both 2\n"
+                  "1201 0 %.9f both 3\n"
+                  "1201 0 %.9f both 1\n"
+                  "1201 %.9f %.9f both 4\n"
+                  "1201 %.9f %.9f both 5\n"
+                  "1202 0 2 twoway taxiway_C A\n"
+                  "1202 2 3 twoway taxiway_C A\n"
+                  "1202 3 1 twoway taxiway_C A\n"
+                  "1202 2 4 twoway taxiway_C L1\n"
+                  "1202 5 3 oneway taxiway_C L2\n"
+                  "99\n",
+                  60 * kM, 160 * kM, 200 * kM, 50 * kM, 90 * kM, 50 * kM, 120 * kM);
+    const Fixture f(text);
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(0, -5), f.at(112, 55));
+    REQUIRE(r.ok);
+    CHECK(r.taxiways == std::vector<std::string>{"A", "L1"});
+
+    // Leaving the stand: out over the exit lane (nearest, and allowed this way)
+    const auto out = planTaxiRoute(f.apt, f.geo, f.at(112, 55), f.at(200, -5));
+    REQUIRE(out.ok);
+    CHECK(out.taxiways == std::vector<std::string>{"L2", "A"});
+}
