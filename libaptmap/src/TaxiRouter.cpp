@@ -10,6 +10,7 @@
 #include <numbers>
 #include <queue>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace aptmap {
 
@@ -691,6 +692,8 @@ struct EdgeIndex {
     }
 };
 
+constexpr int kLoopRounds = 8; // loops ruled out per route (TurnSearch::findLoop)
+
 // Taxiing `next` right after `piece` turns by more than the angle whose
 // cosine is `minCos` (pieces under 0.5 m have no direction).
 bool turnsBack(Vec2 piece, Vec2 next, float minCos)
@@ -699,15 +702,18 @@ bool turnsBack(Vec2 piece, Vec2 next, float minCos)
     return la >= 0.5f && lb >= 0.5f && (piece.x * next.x + piece.y * next.y) / (la * lb) < minCos;
 }
 
-// Search states: (edge taxied last, the last piece of at least kLongPieceM
-// before it, stage), created as they are reached. Keeping that long piece in
-// the state lets a turnaround made of several short pieces (joins between a
-// line and a taxiway, split stubs) be seen - each next piece is checked
-// against it too - and keeps the search exact: the direction does not depend
-// on which path reached a short piece first.
+// Search states: (edge taxied last, the piece of at least kRefPieceM before
+// it, stage), created as they are reached. Each next piece is checked against
+// the last one and - if that is shorter than kShortPieceM - the one before
+// (maxTurnDeg), so a hairpin over two short pieces or a turnaround hidden
+// behind tiny stubs (joins between a line and a taxiway, split points) is
+// seen; keeping that piece in the state keeps the search exact (the
+// direction does not depend on which path reached a piece first). Wider
+// loops: findLoop.
 class TurnSearch {
 public:
-    static constexpr float kLongPieceM = 5.0f;
+    static constexpr float kRefPieceM = 1.0f;
+    static constexpr float kShortPieceM = 5.0f;
 
     TurnSearch(const Graph &g, const EdgeIndex &edges, int start, int stages, double maxTurnDeg)
         : g_(g), edges_(edges), start_(start), stages_(static_cast<std::uint64_t>(stages)),
@@ -724,7 +730,7 @@ public:
         prev.clear();
         via.clear();
     }
-    // Id of the state (edge id or -1 at the start, long piece or -1, stage); new ones unreached
+    // Id of the state (edge id or -1 at the start, piece before or -1, stage); new ones unreached
     int state(int edgeId, int lastLongId, int st)
     {
         const auto n = static_cast<std::uint64_t>(edges_.count()) + 1;
@@ -746,27 +752,27 @@ public:
         const int e = edge[static_cast<std::size_t>(s)];
         return e < 0 ? start_ : edges_.edge(g_, e).to;
     }
-    // Taxiing `next` in state s turns more sharply than maxTurnDeg (turnsBack):
-    // against the last edge, or - after a short one - against the last long piece
+    // Taxiing `next` in state s turns more sharply than maxTurnDeg (turnsBack)
+    // against the last edge or, after a short one, the piece before it
     bool reverses(int s, Vec2 next) const
     {
         const int e = edge[static_cast<std::size_t>(s)];
-        if (e < 0) {
-            return false;
+        if (e < 0 || fromStart(e)) {
+            return false; // the connection from the start says nothing about the aircraft's heading
         }
         const Vec2 last = edges_.piece(g_, e);
         if (turnsBack(last, next, minCos_)) {
             return true;
         }
-        const int longer = lastLong[static_cast<std::size_t>(s)];
-        return length(last) < kLongPieceM && longer >= 0 && turnsBack(edges_.piece(g_, longer), next, minCos_);
+        const int before = lastLong[static_cast<std::size_t>(s)];
+        return length(last) < kShortPieceM && before >= 0 && turnsBack(edges_.piece(g_, before), next, minCos_);
     }
     // State after taxiing `e` (one of adj[node(s)]) from state s, in stage `st`
     int follow(int s, const Edge &e, int st)
     {
         const int cur = edge[static_cast<std::size_t>(s)];
         int longer = lastLong[static_cast<std::size_t>(s)];
-        if (cur >= 0 && length(edges_.piece(g_, cur)) >= kLongPieceM) {
+        if (cur >= 0 && !fromStart(cur) && length(edges_.piece(g_, cur)) >= kRefPieceM) {
             longer = cur;
         }
         return state(edges_.id(node(s), e, g_), longer, st);
@@ -775,6 +781,61 @@ public:
     int withStage(int s, int st)
     {
         return state(edge[static_cast<std::size_t>(s)], lastLong[static_cast<std::size_t>(s)], st);
+    }
+    // Turns ruled out (edge id, then edge id), see findLoop; kept across reset()
+    bool banned(int s, const Edge &e) const
+    {
+        return !bans_.empty() && bans_.count(turnKey(edge[static_cast<std::size_t>(s)], edges_.id(node(s), e, g_))) > 0;
+    }
+    void ban(std::pair<int, int> turn) { bans_.insert(turnKey(turn.first, turn.second)); }
+    void unban(std::pair<int, int> turn) { bans_.erase(turnKey(turn.first, turn.second)); }
+
+    // A loop in the path to `target`: the route reverses its direction (more
+    // than 150 degrees) within kLoopM of travel - several turns each allowed,
+    // together a turnaround no aircraft taxis. Returns the sharpest turn in it
+    // (edge ids) to rule out, none if the path has no loop.
+    std::optional<std::pair<int, int>> findLoop(int target) const
+    {
+        constexpr float kLoopM = 35.0f;
+        std::vector<int> ids; // edges along the path
+        for (int st = target; st >= 0; st = prev[static_cast<std::size_t>(st)]) {
+            const int e = edge[static_cast<std::size_t>(st)];
+            if (e >= 0 && (ids.empty() || ids.back() != e)) {
+                ids.push_back(e);
+            }
+        }
+        std::reverse(ids.begin(), ids.end());
+        auto angle = [](Vec2 a, Vec2 b) {
+            return (a.x * b.x + a.y * b.y) / (length(a) * length(b));
+        };
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const Vec2 a = edges_.piece(g_, ids[i]);
+            if (length(a) < 1.0f) {
+                continue;
+            }
+            float travelled = 0.0f;
+            for (std::size_t j = i + 1; j < ids.size(); ++j) {
+                const Vec2 b = edges_.piece(g_, ids[j]);
+                if (length(b) >= 1.0f && angle(a, b) < -0.866f) {
+                    // Sharpest turn between i and j
+                    std::size_t best = i + 1;
+                    float bestCos = 2.0f;
+                    for (std::size_t k = i + 1; k <= j; ++k) {
+                        const Vec2 p = edges_.piece(g_, ids[k - 1]), q = edges_.piece(g_, ids[k]);
+                        if (length(p) >= 0.5f && length(q) >= 0.5f && angle(p, q) < bestCos) {
+                            bestCos = angle(p, q);
+                            best = k;
+                        }
+                    }
+                    return std::make_pair(ids[best - 1], ids[best]);
+                }
+                travelled += length(b);
+                if (travelled > kLoopM) {
+                    break;
+                }
+            }
+        }
+        return std::nullopt;
     }
 
     // Per state (index = id)
@@ -789,6 +850,15 @@ private:
     std::uint64_t                            stages_;
     float                                    minCos_;
     std::unordered_map<std::uint64_t, int>   ids_;
+    std::unordered_set<std::uint64_t>        bans_;
+
+    bool fromStart(int edgeId) const { return edges_.from[static_cast<std::size_t>(edgeId)] == start_; }
+
+    std::uint64_t turnKey(int a, int b) const
+    {
+        return static_cast<std::uint64_t>(a + 1) * (static_cast<std::uint64_t>(edges_.count()) + 1) +
+               static_cast<std::uint64_t>(b);
+    }
 };
 
 // Connects a parking destination (node `end` at its position) also to the
@@ -868,7 +938,7 @@ void attachBehind(Graph &graph, int end, double headingDeg, const RouteOptions &
 
 // Arrival at a parking position: the move onto the attachment point next to
 // it (the last edge before the short connection to the stand; that connection
-// itself if 5 m or longer) costs extra the more it points against the stand's heading, up to arrivalAgainstHeadingCostM
+// itself if 5 m or longer) costs extra the more it points against the stand's heading, up to arrivalAgainstHeadingCostM (all of it from 90 degrees off)
 // - a stand reachable from both sides is entered the way it faces. Each node
 // linked to `end` gets a copy that only the edges arriving at it lead to, with
 // their direction's cost, so the drawn route still passes the original node.
@@ -911,7 +981,7 @@ void orientArrival(Graph &graph, int end, double headingDeg, const RouteOptions 
             const float len = length(d);
             if (len > 0.01f) {
                 const double cosAngle = (d.x * want.x + d.y * want.y) / len;
-                e.cost += opt.arrivalAgainstHeadingCostM * (1.0 - cosAngle) * 0.5;
+                e.cost += opt.arrivalAgainstHeadingCostM * std::min(1.0, 1.0 - cosAngle); // all of it from 90 deg off
             }
             e.to = arrived;
             graph.adj[static_cast<std::size_t>(u)].push_back(e);
@@ -1123,7 +1193,7 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
                     continue; // too narrow for the aircraft
                 }
                 const Vec2 piece = graph.nodes[static_cast<std::size_t>(e.to)] - graph.nodes[static_cast<std::size_t>(u)];
-                if (noTurns && states.reverses(s, piece)) {
+                if (noTurns && (states.reverses(s, piece) || states.banned(s, e))) {
                     continue;
                 }
                 const int t = states.follow(s, e, 0);
@@ -1141,14 +1211,38 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
     const char limit = route.source == TaxiRoute::Source::Network ? opt.aircraftClass : 0;
     route.sizeChecked = true;
     bool turns = false;
-    if (!search(limit, true)) {
-        turns = search(limit, false);
-        if (!turns) {
-            if (!limit || (!search(0, true) && !(turns = search(0, false)))) {
-                route.error = "No connection along the taxiways to the destination.";
-                return route;
-            }
-            route.sizeChecked = false; // only possible over taxiways too narrow for the aircraft
+    // Without turning back (first the aircraft's size, then any); then with
+    auto plan = [&] {
+        turns = false;
+        route.sizeChecked = true;
+        if (search(limit, true)) {
+            return true;
+        }
+        if ((turns = search(limit, false))) {
+            return true;
+        }
+        if (!limit) {
+            return false;
+        }
+        route.sizeChecked = false; // only possible over taxiways too narrow for the aircraft
+        return search(0, true) || (turns = search(0, false));
+    };
+    if (!plan()) {
+        route.error = "No connection along the taxiways to the destination.";
+        return route;
+    }
+    // Loops (turning around over several turns): rule out the sharpest turn, again
+    for (int round = 0; round < kLoopRounds && !turns; ++round) {
+        const auto loop = states.findLoop(target);
+        if (!loop) {
+            break;
+        }
+        states.ban(*loop);
+        if (!plan() || turns) { // no way around it: keep the loop
+            states.unban(*loop);
+            plan();
+            turns = true;
+            break;
         }
     }
     if (turns) {
@@ -1389,7 +1483,7 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
             }
             for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
                 const Vec2 piece = graph.nodes[static_cast<std::size_t>(e.to)] - graph.nodes[static_cast<std::size_t>(u)];
-                if (noTurns && states.reverses(s, piece)) {
+                if (noTurns && (states.reverses(s, piece) || states.banned(s, e))) {
                     continue;
                 }
                 int next;
@@ -1402,8 +1496,25 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
         return false;
     };
     bool turns = false;
-    if (!search(true)) {
-        turns = search(false);
+    auto plan = [&] {
+        turns = false;
+        return search(true) || (turns = search(false));
+    };
+    if (plan()) {
+        // Loops (turning around over several turns): rule out the sharpest turn, again
+        for (int round = 0; round < kLoopRounds && !turns; ++round) {
+            const auto loop = states.findLoop(target);
+            if (!loop) {
+                break;
+            }
+            states.ban(*loop);
+            if (!plan() || turns) { // no way around it: keep the loop
+                states.unban(*loop);
+                plan();
+                turns = true;
+                break;
+            }
+        }
     }
     if (target < 0) {
         const auto name = [&](int k) { return spec.taxiways[static_cast<std::size_t>(k)]; }; // 0-based

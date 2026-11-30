@@ -74,8 +74,9 @@ struct RouteOptions {
     // is no route without them, they are used and listed in narrowTaxiways.
     char   aircraftClass = 0;
     // Parking destinations: arriving against the stand's heading costs up to
-    // this much (scaled by the angle: 0 along it, all of it opposite), so a
-    // stand reachable from both sides is entered the way it faces. 0 = off.
+    // this much (scaled by the angle: 0 along it, all of it from 90 degrees
+    // off - sideways is as bad as opposite), so a stand reachable from both
+    // sides is entered the way it faces. 0 = off.
     double arrivalAgainstHeadingCostM = 300.0;
     // Other parking positions: a piece of route passing within
     // otherStandRadiusM of one costs otherStandCostM more (taxiing through a

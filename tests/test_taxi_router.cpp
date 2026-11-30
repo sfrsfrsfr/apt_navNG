@@ -598,3 +598,36 @@ TEST_CASE("taxi route: a stand without lead-in line is entered from straight beh
     REQUIRE(r.ok);
     CHECK(bearingOfHop(r) == Approx(333.4).margin(3.0));
 }
+
+TEST_CASE("taxi route: no hairpin over a short piece (two allowed turns)", "[route]")
+{
+    // A east (-200,0)-(100,0); B 4 m south (100,0)-(100,-4); C back west to
+    // (0,-40): 90 + 70 degrees within 4 m. The long way: D, E, F, G around
+    // (160,0) - (160,-60) - (0,-60) - north to (0,-40).
+    char text[2048];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XHPN Hairpin\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 %.9f both 0\n1201 0 %.9f both 1\n1201 %.9f %.9f both 2\n1201 %.9f 0 both 3\n"
+                  "1201 0 %.9f both 4\n1201 %.9f %.9f both 5\n1201 %.9f 0 both 6\n"
+                  "1202 0 1 twoway taxiway_C A\n1202 1 2 twoway taxiway_C B\n1202 2 3 twoway taxiway_C C\n"
+                  "1202 1 4 twoway taxiway_C D\n1202 4 5 twoway taxiway_C E\n1202 5 6 twoway taxiway_C F\n"
+                  "1202 6 3 twoway taxiway_C G\n"
+                  "99\n",
+                  -200 * kM, 100 * kM, -4 * kM, 100 * kM, -40 * kM, 160 * kM, -60 * kM, 160 * kM, -60 * kM);
+    const Fixture f(text);
+    auto r = planTaxiRoute(f.apt, f.geo, f.at(-210, 0), f.at(0, -42));
+    REQUIRE(r.ok);
+    CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "B") == r.taxiways.end());
+    CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "E") != r.taxiways.end());
+    CHECK(r.warnings.empty());
+
+    // Any single turn allowed: still not, as the route would reverse within
+    // 35 m (the loop check rules out its sharpest turn and plans again)
+    RouteOptions opt;
+    opt.maxTurnDeg = 179.0;
+    r = planTaxiRoute(f.apt, f.geo, f.at(-210, 0), f.at(0, -42), opt);
+    REQUIRE(r.ok);
+    CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "B") == r.taxiways.end());
+    CHECK(r.warnings.empty());
+}
