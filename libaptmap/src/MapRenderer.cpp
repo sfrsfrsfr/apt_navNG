@@ -369,7 +369,23 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
         }
     }
 
+    // Taxiway labels drawn later at this scale (the same choice as below):
+    // one-way arrows keep clear of their boxes
+    const bool taxiwayNames = layers.taxiwayLabels && mpp < 20.0f;
+    auto taxiwayLabelVisible = [&](const Label &l) { return view.contains(l.pos) && taxiwayLabelShown(l, mpp); };
+
     if (layers.taxiNetwork) {
+        std::vector<LabelBox> nameBoxes;
+        if (taxiwayNames) {
+            const LabelLayout boxLayout(fontSize);
+            for (const auto &l : g.taxiwayLabels) {
+                if (taxiwayLabelVisible(l)) {
+                    const ImVec2 p = x(l.pos);
+                    const ImVec2 ts = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, l.text.c_str());
+                    nameBoxes.push_back(boxLayout.box({p.x, p.y}, {ts.x, ts.y}));
+                }
+            }
+        }
         for (const auto &e : g.taxiEdges) {
             Bounds b;
             b.add(e.a);
@@ -380,18 +396,24 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImU32 col = e.isRunway ? st.taxiEdgeRunway : e.inActiveZone ? st.taxiEdgeActive : st.taxiEdge;
             const ImVec2 pa = x(e.a), pb = x(e.b);
             dl.AddLine(pa, pb, col, 1.5f);
-            // One-way: arrowhead at the middle, pointing the allowed way (a -> b),
-            // on segments long enough on screen to carry it
+            // One-way: arrowhead pointing the allowed way (a -> b), at the middle
+            // or the nearest spot clear of taxiway names, on segments long
+            // enough on screen to carry it
             const float dx = pb.x - pa.x, dy = pb.y - pa.y, len = std::sqrt(dx * dx + dy * dy);
-            if (e.oneWay && len >= 18.0f) {
-                const ImVec2 f{dx / len, dy / len}, s{-f.y, f.x};
-                const ImVec2 m{(pa.x + pb.x) * 0.5f, (pa.y + pb.y) * 0.5f};
-                constexpr float kLen = 9.0f, kHalfWidth = 4.5f;
-                const ImVec2 tip{m.x + f.x * kLen * 0.5f, m.y + f.y * kLen * 0.5f};
-                const ImVec2 l{m.x - f.x * kLen * 0.5f + s.x * kHalfWidth, m.y - f.y * kLen * 0.5f + s.y * kHalfWidth};
-                const ImVec2 r{m.x - f.x * kLen * 0.5f - s.x * kHalfWidth, m.y - f.y * kLen * 0.5f - s.y * kHalfWidth};
-                dl.AddTriangleFilled(tip, l, r, col | IM_COL32_A_MASK);
+            constexpr float kLen = 9.0f, kHalfWidth = 4.5f;
+            if (!e.oneWay || len < 18.0f) {
+                continue;
             }
+            const auto t = clearArrowPosition({pa.x, pa.y}, {pb.x, pb.y}, kLen, nameBoxes);
+            if (!t) {
+                continue; // covered by names along its whole length
+            }
+            const ImVec2 f{dx / len, dy / len}, s{-f.y, f.x};
+            const ImVec2 m{pa.x + dx * *t, pa.y + dy * *t};
+            const ImVec2 tip{m.x + f.x * kLen * 0.5f, m.y + f.y * kLen * 0.5f};
+            const ImVec2 l{m.x - f.x * kLen * 0.5f + s.x * kHalfWidth, m.y - f.y * kLen * 0.5f + s.y * kHalfWidth};
+            const ImVec2 r{m.x - f.x * kLen * 0.5f - s.x * kHalfWidth, m.y - f.y * kLen * 0.5f - s.y * kHalfWidth};
+            dl.AddTriangleFilled(tip, l, r, col | IM_COL32_A_MASK);
         }
     }
 
@@ -452,9 +474,9 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
         }
     }
     // Overlap avoidance keeps this readable, so names stay on even for small windows
-    if (layers.taxiwayLabels && mpp < 20.0f) {
+    if (taxiwayNames) {
         for (const auto &l : g.taxiwayLabels) {
-            if (view.contains(l.pos) && taxiwayLabelShown(l, mpp)) {
+            if (taxiwayLabelVisible(l)) {
                 labels.place(x(l.pos), l.text, st.labelText);
             }
         }

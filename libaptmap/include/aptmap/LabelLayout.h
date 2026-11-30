@@ -8,6 +8,8 @@
 #include "aptmap/MapLayers.h"
 
 #include <functional>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -64,5 +66,12 @@ LabelFit fitTaxiwayLabels(const MapGeometry &geometry, const MapLayers &layers, 
 // 0 if there are no taxiway labels to show (none in the data, or layer off).
 double readableMetresPerPixel(const MapGeometry &geometry, const MapLayers &layers, float fontSize,
                               const TextMeasure &measure, double maxHidden = 0.05);
+
+// Where along the screen segment a..b (fraction 0..1) a direction arrow of
+// `arrowPx` (length and width) can sit clear of all `boxes` (with a `marginPx`
+// gap): the middle if free, else the free spot closest to it, keeping the
+// arrow inside the segment. Unset if the segment has no free spot.
+std::optional<float> clearArrowPosition(Vec2 a, Vec2 b, float arrowPx, std::span<const LabelBox> boxes,
+                                        float marginPx = 3.0f);
 
 } // namespace aptmap

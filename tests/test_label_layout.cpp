@@ -1,5 +1,7 @@
 #include "aptmap/LabelLayout.h"
 
+#include <cmath>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -86,4 +88,39 @@ TEST_CASE("label layout: no taxiway labels gives no readable scale", "[labels]")
     MapLayers off;
     off.taxiwayLabels = false;
     CHECK(readableMetresPerPixel(rowOfLabels(), off, kFont, measure) == 0.0);
+}
+
+TEST_CASE("one-way arrow: middle, else the nearest spot clear of labels", "[labels]")
+{
+    using aptmap::LabelBox;
+    using aptmap::clearArrowPosition;
+    const aptmap::Vec2 a{0, 0}, b{100, 0};
+
+    auto free = clearArrowPosition(a, b, 9.0f, {});
+    REQUIRE(free);
+    CHECK(*free == Catch::Approx(0.5f));
+
+    // A label over the middle (x 40..60): the arrow moves just past it
+    const LabelBox middle[] = {{{40, -6}, {60, 6}}};
+    auto moved = clearArrowPosition(a, b, 9.0f, middle);
+    REQUIRE(moved);
+    const float cx = *moved * 100.0f;
+    CHECK((cx + 4.5f + 3.0f <= 40.0f + 1e-3f || cx - 4.5f - 3.0f >= 60.0f - 1e-3f));
+    CHECK(std::abs(cx - 50.0f) < 20.0f); // close to the label, not at a segment end
+
+    // Label off to one side of the line: no effect
+    const LabelBox aside[] = {{{40, 20}, {60, 30}}};
+    CHECK(*clearArrowPosition(a, b, 9.0f, aside) == Catch::Approx(0.5f));
+
+    // Covered along the whole length, or too short: no arrow
+    const LabelBox all[] = {{{-10, -6}, {110, 6}}};
+    CHECK_FALSE(clearArrowPosition(a, b, 9.0f, all));
+    CHECK_FALSE(clearArrowPosition(a, {6, 0}, 9.0f, {}));
+
+    // The arrow stays inside the segment
+    const LabelBox mostly[] = {{{20, -6}, {100, 6}}};
+    auto edge = clearArrowPosition(a, b, 9.0f, mostly);
+    REQUIRE(edge);
+    CHECK(*edge * 100.0f >= 4.5f - 1e-3f);
+    CHECK(*edge * 100.0f <= 12.5f + 1e-3f);
 }

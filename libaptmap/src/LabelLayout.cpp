@@ -1,5 +1,6 @@
 #include "aptmap/LabelLayout.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace aptmap {
@@ -91,4 +92,37 @@ double readableMetresPerPixel(const MapGeometry &g, const MapLayers &layers, flo
     return kFinest;
 }
 
+std::optional<float> clearArrowPosition(Vec2 a, Vec2 b, float arrowPx, std::span<const LabelBox> boxes,
+                                        float marginPx)
+{
+    const float len = length(b - a);
+    const float half = arrowPx * 0.5f;
+    if (len < arrowPx) {
+        return std::nullopt;
+    }
+    auto clear = [&](float t) {
+        const Vec2 c = a + (b - a) * t;
+        const float r = half + marginPx;
+        for (const auto &bx : boxes) {
+            if (c.x + r > bx.min.x && c.x - r < bx.max.x && c.y + r > bx.min.y && c.y - r < bx.max.y) {
+                return false;
+            }
+        }
+        return true;
+    };
+    // Steps of a quarter arrow outwards from the middle, both ways
+    const float step = std::max(arrowPx * 0.25f, 1.0f) / len;
+    const float limit = 0.5f - half / len; // arrow stays within the segment
+    for (float d = 0.0f; d <= limit + 1e-6f; d += step) {
+        if (clear(0.5f - d)) {
+            return 0.5f - d;
+        }
+        if (d > 0.0f && clear(0.5f + d)) {
+            return 0.5f + d;
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace aptmap
+
