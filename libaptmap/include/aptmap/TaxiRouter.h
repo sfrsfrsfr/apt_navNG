@@ -44,6 +44,20 @@ struct RouteOptions {
     double attachSlackM = 40.0;
     int    maxAttachSegments = 6;
     double attachCostFactor = 2.0;
+    // With a taxi network: the guide lines within lineRegionM of start or
+    // destination are added (each metre counting lineCostFactor, so the network
+    // wins where both run side by side) and joined to the network where a line
+    // point is within lineJoinM of an edge - the last stretch to a stand then
+    // follows its lead-in line instead of a straight leg from the network.
+    double lineRegionM = 400.0;
+    double lineCostFactor = 1.2;
+    double lineJoinM = 5.0;
+    double lineEndJoinM = 50.0;     // dead ends of guide lines (a lead-in ending short of the taxiway; hop costs attachCostFactor)
+    // (guide lines crossing a network edge are also joined at the crossing)
+    // A network edge connected only as the fallback (farther than attachSlackM
+    // beyond the nearest edge, which is a guide line) counts this many times
+    // the connection's length: used only if the guide lines lead nowhere.
+    double fallbackCostFactor = 20.0;
     double lineSnapM = 6.0;         // guide lines: an end this close to another line joins it
     double lineMergeM = 1.5;        // guide lines: points this close are one node
     // ICAO size class of the aircraft ('A'..'F', 0 = unknown: no check).

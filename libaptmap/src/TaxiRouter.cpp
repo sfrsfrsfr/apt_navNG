@@ -26,6 +26,7 @@ struct Segment {
     double factor; // cost per metre
     int    name;
     char   width;
+    bool   line = false; // from the guide lines (merged into a network graph)
 };
 
 struct Graph {
@@ -103,12 +104,14 @@ Graph networkGraph(const aptdat::Airport &apt, const MapGeometry &g, const Route
 
 // Guide lines as a graph: polyline vertices, an end close to another line
 // joins it (T-junctions), points closer than lineMergeM are merged.
-Graph linesGraph(const MapGeometry &g, const RouteOptions &opt)
+Graph linesGraph(const MapGeometry &g, const RouteOptions &opt, const std::vector<Bounds> &areas = {})
 {
     std::vector<const std::vector<Vec2> *> polys;
     std::vector<Bounds> polyBounds;
     for (const auto &l : g.lines) {
-        if (l.guide && l.points.size() >= 2) {
+        const bool inArea = areas.empty() || std::any_of(areas.begin(), areas.end(),
+                                                         [&](const Bounds &b) { return b.intersects(l.bounds); });
+        if (l.guide && l.points.size() >= 2 && inArea) {
             polys.push_back(&l.points);
             polyBounds.push_back(l.bounds);
         }
@@ -232,6 +235,102 @@ Graph linesGraph(const MapGeometry &g, const RouteOptions &opt)
     return graph;
 }
 
+// Node on segment `segIndex` at parameter t: its end node within 0.5 m (a
+// junction), else a new node splitting it (linked like the segment).
+int splitAt(Graph &graph, int segIndex, double t)
+{
+    const Segment seg = graph.segments[static_cast<std::size_t>(segIndex)]; // copy: addNode may reallocate
+    const Vec2 a = graph.nodes[static_cast<std::size_t>(seg.a)], b = graph.nodes[static_cast<std::size_t>(seg.b)];
+    const double segLen = length(b - a);
+    if (t * segLen < 0.5) {
+        return seg.a;
+    }
+    if ((1.0 - t) * segLen < 0.5) {
+        return seg.b;
+    }
+    const int on = graph.addNode(a + (b - a) * static_cast<float>(t));
+    graph.link(seg.a, on, seg.factor, seg.name, seg.width);
+    graph.link(on, seg.b, seg.factor, seg.name, seg.width);
+    if (!seg.oneWay) {
+        graph.link(on, seg.a, seg.factor, seg.name, seg.width);
+        graph.link(seg.b, on, seg.factor, seg.name, seg.width);
+    }
+    return on;
+}
+
+// Adds the guide lines graph `lines` to the network graph `net` (two-way,
+// lineCostFactor) and joins every line node within lineJoinM of a network
+// edge to that edge.
+void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
+{
+    const auto netSegments = net.segments.size();
+    const int offset = static_cast<int>(net.nodes.size());
+    for (const Vec2 p : lines.nodes) {
+        net.addNode(p);
+    }
+    for (const Segment &s : lines.segments) {
+        net.addSegment(s.a + offset, s.b + offset, false, opt.lineCostFactor, -1, 0);
+        net.segments.back().line = true;
+    }
+    // Line points near a network edge (dead ends from farther away)
+    std::vector<int> degree(lines.nodes.size(), 0);
+    for (const Segment &s : lines.segments) {
+        ++degree[static_cast<std::size_t>(s.a)];
+        ++degree[static_cast<std::size_t>(s.b)];
+    }
+    for (std::size_t i = 0; i < lines.nodes.size(); ++i) {
+        const Vec2 p = lines.nodes[i];
+        double best = degree[i] <= 1 ? opt.lineEndJoinM : opt.lineJoinM;
+        int bestSeg = -1;
+        double bestT = 0.0;
+        for (std::size_t k = 0; k < netSegments; ++k) {
+            const Segment &seg = net.segments[k];
+            double t;
+            const double d = project(p, net.nodes[static_cast<std::size_t>(seg.a)], net.nodes[static_cast<std::size_t>(seg.b)], t);
+            if (d < best) {
+                best = d;
+                bestSeg = static_cast<int>(k);
+                bestT = t;
+            }
+        }
+        if (bestSeg < 0) {
+            continue;
+        }
+        const int on = splitAt(net, bestSeg, bestT);
+        const int node = offset + static_cast<int>(i);
+        // A longer hop (a lead-in ending short of the taxiway) costs like a start / end connection
+        const double factor = best > opt.lineJoinM ? opt.attachCostFactor : 1.0;
+        net.link(node, on, factor, -1);
+        net.link(on, node, factor, -1);
+    }
+
+    // Line segments crossing a network edge: joined at the crossing
+    const std::size_t lineSegments = net.segments.size();
+    for (std::size_t ls = netSegments; ls < lineSegments; ++ls) {
+        for (std::size_t k = 0; k < netSegments; ++k) {
+            const Segment ln = net.segments[ls], nw = net.segments[k]; // copies: splitAt may reallocate
+            const Vec2 p = net.nodes[static_cast<std::size_t>(ln.a)], r = net.nodes[static_cast<std::size_t>(ln.b)] - p;
+            const Vec2 q = net.nodes[static_cast<std::size_t>(nw.a)], sv = net.nodes[static_cast<std::size_t>(nw.b)] - q;
+            const double den = static_cast<double>(r.x) * sv.y - static_cast<double>(r.y) * sv.x;
+            if (std::abs(den) < 1e-9) {
+                continue; // parallel
+            }
+            const Vec2 qp = q - p;
+            const double t = (static_cast<double>(qp.x) * sv.y - static_cast<double>(qp.y) * sv.x) / den; // along the line
+            const double u = (static_cast<double>(qp.x) * r.y - static_cast<double>(qp.y) * r.x) / den;   // along the edge
+            if (t <= 0.0 || t >= 1.0 || u <= 0.0 || u >= 1.0) {
+                continue;
+            }
+            const int onLine = splitAt(net, static_cast<int>(ls), t);
+            const int onNet = splitAt(net, static_cast<int>(k), u);
+            if (onLine != onNet) {
+                net.link(onLine, onNet, 1.0, -1);
+                net.link(onNet, onLine, 1.0, -1);
+            }
+        }
+    }
+}
+
 // Where a point is connected to a segment
 struct Attachment {
     int    seg;
@@ -265,32 +364,30 @@ int attach(Graph &graph, Vec2 p, const RouteOptions &opt, bool isStart, std::vec
         return -1;
     }
     std::sort(cand.begin(), cand.end(), [](const Candidate &x, const Candidate &y) { return x.d < y.d; });
-    const int at = graph.addNode(p);
+    // Network edges are always candidates too (near their own nearest one), so
+    // a guide line that is not joined to anything cannot cut the point off
+    double bestNet = std::numeric_limits<double>::infinity();
     for (const Candidate &c : cand) {
-        if (c.d > best + opt.attachSlackM || static_cast<int>(out.size()) >= opt.maxAttachSegments) {
+        if (!graph.segments[static_cast<std::size_t>(c.seg)].line) {
+            bestNet = c.d;
             break;
         }
-        const Segment seg = graph.segments[static_cast<std::size_t>(c.seg)]; // copy: addNode may reallocate
-        const Vec2 a = graph.nodes[static_cast<std::size_t>(seg.a)], b = graph.nodes[static_cast<std::size_t>(seg.b)];
-        const double segLen = length(b - a);
-        int on;
-        if (c.t * segLen < 0.5) {
-            on = seg.a;
-        } else if ((1.0 - c.t) * segLen < 0.5) {
-            on = seg.b;
-        } else {
-            on = graph.addNode(a + (b - a) * static_cast<float>(c.t));
-            graph.link(seg.a, on, seg.factor, seg.name, seg.width);
-            graph.link(on, seg.b, seg.factor, seg.name, seg.width);
-            if (!seg.oneWay) {
-                graph.link(on, seg.a, seg.factor, seg.name, seg.width);
-                graph.link(seg.b, on, seg.factor, seg.name, seg.width);
-            }
+    }
+    const int at = graph.addNode(p);
+    for (const Candidate &c : cand) {
+        const bool line = graph.segments[static_cast<std::size_t>(c.seg)].line;
+        const bool nearEnough = c.d <= best + opt.attachSlackM || (!line && c.d <= bestNet + opt.attachSlackM);
+        const bool nearestNetwork = !line && c.d == bestNet; // taken even beyond the count limit
+        if (!nearEnough || (static_cast<int>(out.size()) >= opt.maxAttachSegments && !nearestNetwork)) {
+            continue;
         }
+        const int on = splitAt(graph, c.seg, c.t);
+        // Only the fallback (beyond the slack of the overall nearest edge): costly
+        const double factor = c.d <= best + opt.attachSlackM ? opt.attachCostFactor : opt.fallbackCostFactor;
         if (isStart) {
-            graph.link(at, on, opt.attachCostFactor, -1);
+            graph.link(at, on, factor, -1);
         } else {
-            graph.link(on, at, opt.attachCostFactor, -1);
+            graph.link(on, at, factor, -1);
         }
         out.push_back({c.seg, c.t, on});
     }
@@ -308,6 +405,17 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
     if (!airport.taxiEdges.empty()) {
         graph = networkGraph(airport, geometry, opt);
         route.source = TaxiRoute::Source::Network;
+        if (!graph.segments.empty()) {
+            // Guide lines near start and destination (stand lead-in lines)
+            std::vector<Bounds> areas(2);
+            for (int i = 0; i < 2; ++i) {
+                const Vec2 c = i == 0 ? from : to;
+                const auto r = static_cast<float>(opt.lineRegionM);
+                areas[static_cast<std::size_t>(i)].add(Vec2{c.x - r, c.y - r});
+                areas[static_cast<std::size_t>(i)].add(Vec2{c.x + r, c.y + r});
+            }
+            mergeLines(graph, linesGraph(geometry, opt, areas), opt);
+        }
     }
     if (graph.segments.empty()) {
         graph = linesGraph(geometry, opt);

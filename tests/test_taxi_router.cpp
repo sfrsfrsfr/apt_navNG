@@ -5,6 +5,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 
@@ -198,4 +200,54 @@ TEST_CASE("taxi route: stand next to its one-way exit lane is reached over its e
     const auto out = planTaxiRoute(f.apt, f.geo, f.at(112, 55), f.at(200, -5));
     REQUIRE(out.ok);
     CHECK(out.taxiways == std::vector<std::string>{"L2", "A"});
+}
+
+namespace {
+
+// Like EDDM 606: taxiway R along y = 120 and S along y = -75 (x -200..200),
+// joined by C at x = -200. A stand at (0,0) has a lead-in line (centreline,
+// type 1) running north from it to y = leadTop; S is the closer taxiway.
+std::string standLeadIn(double leadTop)
+{
+    char text[2048];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XLED LeadIn\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 %.9f %.9f both 0\n"  // R west
+                  "1201 %.9f %.9f both 1\n"  // R east
+                  "1201 %.9f %.9f both 2\n"  // S west
+                  "1201 %.9f %.9f both 3\n"  // S east
+                  "1202 0 1 twoway taxiway_C R\n"
+                  "1202 2 3 twoway taxiway_C S\n"
+                  "1202 2 0 twoway taxiway_C C\n"
+                  "120\n111 %.9f 0 1\n115 0 0\n" // lead-in from (0, leadTop) to the stand
+                  "99\n",
+                  120 * kM, -200 * kM, 120 * kM, 200 * kM, -75 * kM, -200 * kM, -75 * kM, 200 * kM, leadTop * kM);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("taxi route: the last stretch follows the stand's lead-in line", "[route]")
+{
+    auto check = [](double leadTop, const char *what) {
+        INFO(what);
+        const Fixture f(standLeadIn(leadTop));
+        const auto r = planTaxiRoute(f.apt, f.geo, f.at(-200, -80), f.at(0, 0));
+        REQUIRE(r.ok);
+        // Arrives along the lead-in from the north: the point before the stand
+        // is on the line (x = 0, north of the stand), not on taxiway S
+        REQUIRE(r.points.size() >= 3);
+        bool alongLine = false;
+        for (std::size_t i = 0; i + 1 < r.points.size(); ++i) {
+            const Vec2 p = r.points[i];
+            alongLine |= std::abs(p.x) < 1.0f && p.y > 50.0f;
+            CHECK_FALSE((p.y < -60.0f && p.x > -150.0f)); // never along S towards the stand
+        }
+        CHECK(alongLine);
+        CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "R") != r.taxiways.end());
+    };
+    check(120.0, "lead-in starts on taxiway R");
+    check(150.0, "lead-in crosses taxiway R between its points");
+    check(90.0, "lead-in ends 30 m short of taxiway R");
 }

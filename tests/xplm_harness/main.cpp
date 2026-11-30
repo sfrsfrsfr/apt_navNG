@@ -925,7 +925,15 @@ int main(int argc, char **argv)
         // To a parking position: 581 (first row of the "GA" group)
         clickWindow(win, tw, 80, kTaxiParkingRowY);
         drawFrame(win);
-        clickWindow(win, tw, 40, kTaxiPlanButtonY); // from the harness position
+        {
+            // 3 km south of the airport: farther than 300 m from every taxiway and taxi line
+            const double lat0 = lat, lon0 = lon;
+            lat = 48.3260;
+            lon = 11.7861;
+            clickWindow(win, tw, 40, kTaxiPlanButtonY); // "Plan route"
+            lat = lat0;
+            lon = lon0;
+        }
         drawFrame(win);
         expect(routePixels(readPixels(win, w, h)) == 0 &&
                    std::any_of(g_log.begin(), g_log.end(),

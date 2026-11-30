@@ -94,7 +94,12 @@ the settings window.
   taxiways along it and its length. Not more than 300 m between the aircraft or
   the destination and the taxiways (both are connected to every taxiway within
   40 m of the nearest one, so a stand next to its one-way exit lane is still
-  reached over its entry lane). Aircraft size: the ICAO class from the
+  reached over its entry lane). With a network, the guide lines within 400 m of
+  start and destination are added too (1.2x cost, so the network wins where
+  both run side by side), joined where a line point is within 5 m of an edge,
+  where a line crosses one, and from a line's dead end up to 50 m away: the
+  last stretch to a stand follows its lead-in line instead of a straight leg
+  from the nearest taxiway (that straight leg remains only as the fallback). Aircraft size: the ICAO class from the
   wingspan (TCAS wake data `wing_span_m`, slot 0; A < 15 m ... F); taxiways of
   a smaller width class (`taxiway_X` in the network) are avoided, and if there
   is no route without them they are used and listed as too narrow; a parking
