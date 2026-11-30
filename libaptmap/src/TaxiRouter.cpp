@@ -34,6 +34,9 @@ struct Graph {
     std::vector<std::vector<Edge>> adj;
     std::vector<Segment>           segments;
     std::vector<std::string>       names;
+    // Points added on a segment (parameter t, node); connected in order along
+    // the segment by linkSplits()
+    std::vector<std::vector<std::pair<double, int>>> splits;
 
     int addNode(Vec2 p)
     {
@@ -249,13 +252,40 @@ int splitAt(Graph &graph, int segIndex, double t)
         return seg.b;
     }
     const int on = graph.addNode(a + (b - a) * static_cast<float>(t));
-    graph.link(seg.a, on, seg.factor, seg.name, seg.width);
-    graph.link(on, seg.b, seg.factor, seg.name, seg.width);
-    if (!seg.oneWay) {
-        graph.link(on, seg.a, seg.factor, seg.name, seg.width);
-        graph.link(seg.b, on, seg.factor, seg.name, seg.width);
+    if (graph.splits.size() < graph.segments.size()) {
+        graph.splits.resize(graph.segments.size());
     }
+    graph.splits[static_cast<std::size_t>(segIndex)].emplace_back(t, on);
     return on;
+}
+
+// Connects the points split into each segment in order along it (end, split
+// points by t, end; backwards too unless one-way). Linking each split point
+// only to the segment's ends would force detours over an end when a segment
+// carries several (e.g. a long row line joined by a lane and the stand).
+void linkSplits(Graph &graph)
+{
+    for (std::size_t k = 0; k < graph.splits.size(); ++k) {
+        auto &sp = graph.splits[k];
+        if (sp.empty()) {
+            continue;
+        }
+        std::sort(sp.begin(), sp.end());
+        const Segment seg = graph.segments[k];
+        int prev = seg.a;
+        auto chain = [&](int next) {
+            graph.link(prev, next, seg.factor, seg.name, seg.width);
+            if (!seg.oneWay) {
+                graph.link(next, prev, seg.factor, seg.name, seg.width);
+            }
+            prev = next;
+        };
+        for (const auto &[t, node] : sp) {
+            chain(node);
+        }
+        chain(seg.b);
+        sp.clear();
+    }
 }
 
 // Adds the guide lines graph `lines` to the network graph `net` (two-way,
@@ -268,8 +298,40 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
     for (const Vec2 p : lines.nodes) {
         net.addNode(p);
     }
+    // Line segments running along a one-way network edge are one-way the same
+    // way (the painted line beside an exit lane must not be driven backwards)
+    std::vector<std::size_t> oneWayEdges;
+    for (std::size_t k = 0; k < netSegments; ++k) {
+        if (net.segments[k].oneWay) {
+            oneWayEdges.push_back(k);
+        }
+    }
     for (const Segment &s : lines.segments) {
-        net.addSegment(s.a + offset, s.b + offset, false, opt.lineCostFactor, -1, 0);
+        int a = s.a + offset, b = s.b + offset;
+        bool oneWay = false;
+        const Vec2 pa = lines.nodes[static_cast<std::size_t>(s.a)], pb = lines.nodes[static_cast<std::size_t>(s.b)];
+        const Vec2 d = pb - pa, mid = (pa + pb) * 0.5f;
+        const float len = length(d);
+        for (const std::size_t k : oneWayEdges) {
+            const Segment &e = net.segments[k];
+            const Vec2 ea = net.nodes[static_cast<std::size_t>(e.a)], eb = net.nodes[static_cast<std::size_t>(e.b)];
+            const Vec2 ed = eb - ea;
+            const float elen = length(ed);
+            double t;
+            if (len < 1e-3f || elen < 1e-3f || project(mid, ea, eb, t) > opt.lineAlongOneWayM) {
+                continue;
+            }
+            const float cosAngle = (d.x * ed.x + d.y * ed.y) / (len * elen);
+            if (std::abs(cosAngle) < 0.9f) {
+                continue; // crossing, not running along
+            }
+            oneWay = true;
+            if (cosAngle < 0.0f) {
+                std::swap(a, b); // the line was drawn against the edge's direction
+            }
+            break;
+        }
+        net.addSegment(a, b, oneWay, opt.lineCostFactor, -1, 0);
         net.segments.back().line = true;
     }
     // Line points near a network edge (dead ends from farther away)
@@ -299,6 +361,41 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
         const int on = splitAt(net, bestSeg, bestT);
         const int node = offset + static_cast<int>(i);
         // A longer hop (a lead-in ending short of the taxiway) costs like a start / end connection
+        const double factor = best > opt.lineJoinM ? opt.attachCostFactor : 1.0;
+        net.link(node, on, factor, -1);
+        net.link(on, node, factor, -1);
+    }
+
+    // Network dead ends (a lane stopping short of a painted row line) join the
+    // nearest guide line, like the lines' dead ends join the network
+    const std::size_t lineSegmentsEnd = net.segments.size();
+    std::vector<int> netDegree(static_cast<std::size_t>(offset), 0);
+    for (std::size_t k = 0; k < netSegments; ++k) {
+        ++netDegree[static_cast<std::size_t>(net.segments[k].a)];
+        ++netDegree[static_cast<std::size_t>(net.segments[k].b)];
+    }
+    for (int node = 0; node < offset; ++node) {
+        if (netDegree[static_cast<std::size_t>(node)] != 1) {
+            continue;
+        }
+        const Vec2 p = net.nodes[static_cast<std::size_t>(node)];
+        double best = opt.lineEndJoinM;
+        int bestSeg = -1;
+        double bestT = 0.0;
+        for (std::size_t k = netSegments; k < lineSegmentsEnd; ++k) {
+            const Segment &seg = net.segments[k];
+            double t;
+            const double d = project(p, net.nodes[static_cast<std::size_t>(seg.a)], net.nodes[static_cast<std::size_t>(seg.b)], t);
+            if (d < best) {
+                best = d;
+                bestSeg = static_cast<int>(k);
+                bestT = t;
+            }
+        }
+        if (bestSeg < 0) {
+            continue;
+        }
+        const int on = splitAt(net, bestSeg, bestT);
         const double factor = best > opt.lineJoinM ? opt.attachCostFactor : 1.0;
         net.link(node, on, factor, -1);
         net.link(on, node, factor, -1);
@@ -437,21 +534,9 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
         route.error = "The destination is too far from the taxiways.";
         return route;
     }
-    for (const Attachment &sa : startAt) {
-        for (const Attachment &ea : endAt) {
-            if (sa.seg != ea.seg || sa.on == ea.on) {
-                continue;
-            }
-            // Both on one segment: also straight along it (if its direction allows)
-            const Segment &seg = graph.segments[static_cast<std::size_t>(sa.seg)];
-            if (!seg.oneWay || sa.t <= ea.t) {
-                graph.link(sa.on, ea.on, seg.factor, seg.name, seg.width);
-            }
-            if (!seg.oneWay || ea.t <= sa.t) {
-                graph.link(ea.on, sa.on, seg.factor, seg.name, seg.width);
-            }
-        }
-    }
+    // Split points (joins, crossings, start / end) connected along their segments;
+    // also covers start and end on one segment
+    linkSplits(graph);
 
     // Dijkstra; with `limit` taxiways narrower than that class are closed
     const auto n = graph.nodes.size();

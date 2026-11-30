@@ -251,3 +251,71 @@ TEST_CASE("taxi route: the last stretch follows the stand's lead-in line", "[rou
     check(150.0, "lead-in crosses taxiway R between its points");
     check(90.0, "lead-in ends 30 m short of taxiway R");
 }
+
+namespace {
+
+// Like the EDDM 805 rows: taxiway R along y = 100 (x 0..400); a two-way lane
+// from R down to the row at x = 300; a one-way exit lane from the row up to R
+// at x = 50 (optional), with a painted line beside it; the row line (one long
+// straight guide line) along y = 0 from x = 0 to 400.
+std::string standRow(bool exitLane)
+{
+    char text[3072];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XROW Row\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 %.9f 0 both 0\n"           // R west (0,100)
+                  "1201 %.9f %.9f both 1\n"        // R at x = 50
+                  "1201 %.9f %.9f both 2\n"        // R at x = 300
+                  "1201 %.9f %.9f both 3\n"        // R east (400,100)
+                  "1201 %.9f %.9f both 4\n"        // lane foot (300,5)
+                  "1201 %.9f %.9f both 5\n"        // exit lane foot (50,5)
+                  "1202 0 1 twoway taxiway_C R\n"
+                  "1202 1 2 twoway taxiway_C R\n"
+                  "1202 2 3 twoway taxiway_C R\n"
+                  "1202 2 4 twoway taxiway_C L\n"
+                  "%s"
+                  "120\n111 0 0 1\n115 0 %.9f\n"   // row line (0,0) -> (400,0)
+                  "120\n111 %.9f %.9f 1\n115 0 %.9f\n" // painted line beside the exit lane (50,100) -> (50,0)
+                  "99\n",
+                  100 * kM, 100 * kM, 50 * kM, 100 * kM, 300 * kM, 100 * kM, 400 * kM, 5 * kM, 300 * kM, 5 * kM, 50 * kM,
+                  exitLane ? "1202 5 1 oneway taxiway_C X\n" : "", 400 * kM, 100 * kM, 50 * kM, 50 * kM);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("taxi route: several joins on one long line, no detour over its end", "[route]")
+{
+    // From R down the lane at x = 300, then west along the row line to the
+    // stand at x = 100: about 5 + 95 + 5 + 200 + 3 m. Over the line's west end
+    // and back it would be ~200 m longer.
+    const Fixture f(standRow(false));
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(300, 105), f.at(100, 3));
+    REQUIRE(r.ok);
+    CHECK(r.lengthM < 340.0);
+    for (const Vec2 p : r.points) {
+        CHECK(p.x > 90.0f); // never west of the stand
+    }
+}
+
+TEST_CASE("taxi route: a painted line beside a one-way lane is one-way too", "[route]")
+{
+    // Start on R right above the exit lane (one-way from the row up to R) and
+    // its painted line: down there would be short but against the lane. The
+    // route has to go round over R and the two-way lane at x = 300.
+    const Fixture f(standRow(true));
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(50, 105), f.at(100, 3));
+    REQUIRE(r.ok);
+    CHECK(r.lengthM > 400.0);
+    for (std::size_t i = 0; i + 1 < r.points.size(); ++i) {
+        const Vec2 p = r.points[i], q = r.points[i + 1];
+        // a step down along the exit lane past its middle (y = 50)
+        const bool downTheExit = std::abs(p.x - 50.0f) < 8.0f && std::abs(q.x - 50.0f) < 8.0f && p.y > 50.0f && q.y < 50.0f;
+        CHECK_FALSE(downTheExit);
+    }
+    // Leaving the row: up the exit lane is allowed (and short)
+    const auto out = planTaxiRoute(f.apt, f.geo, f.at(60, 3), f.at(50, 105));
+    REQUIRE(out.ok);
+    CHECK(out.lengthM < 150.0);
+}
