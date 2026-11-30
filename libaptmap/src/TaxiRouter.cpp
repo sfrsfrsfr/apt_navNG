@@ -171,14 +171,20 @@ Graph linesGraph(const MapGeometry &g, const RouteOptions &opt, const std::vecto
     for (std::size_t i = 0; i < polys.size(); ++i) {
         splits[i].resize(polys[i]->size() - 1);
     }
+    struct Snap {
+        bool        found = false;
+        std::size_t j = 0, k = 0;
+        double      t = 0.0, d = 0.0;
+    };
     for (std::size_t i = 0; i < polys.size(); ++i) {
         const auto &pi = *polys[i];
-        for (const std::size_t end : {std::size_t{0}, pi.size() - 1}) {
+        Snap snaps[2];
+        for (int e = 0; e < 2; ++e) {
+            const std::size_t end = e == 0 ? 0 : pi.size() - 1;
             const Vec2 p = pi[end];
+            const Vec2 inner = pi[e == 0 ? 1 : pi.size() - 2]; // the end's segment: p - inner
             double best = opt.lineSnapM;
-            std::size_t bj = 0, bk = 0;
-            double bt = 0.0;
-            bool found = false;
+            Snap &sn = snaps[e];
             for (std::size_t j = 0; j < polys.size(); ++j) {
                 const Bounds &b = polyBounds[j];
                 if (p.x < b.min.x - best || p.x > b.max.x + best || p.y < b.min.y - best || p.y > b.max.y + best) {
@@ -189,25 +195,43 @@ Graph linesGraph(const MapGeometry &g, const RouteOptions &opt, const std::vecto
                     if (j == i && (k + 1 == end || k == end || (end == 0 && k == 0))) {
                         continue; // the end's own segment(s)
                     }
-                    double t;
+                    double t, u;
+                    if (project(pj[k], p, inner, u) < opt.lineMergeM &&
+                        project(pj[k + 1], p, inner, u) < opt.lineMergeM) {
+                        continue; // lies along the end's own segment (the line drawn twice)
+                    }
                     const double d = project(p, pj[k], pj[k + 1], t);
                     if (d < best) {
                         best = d;
-                        bj = j;
-                        bk = k;
-                        bt = t;
-                        found = true;
+                        sn = {true, j, k, t, d};
                     }
                 }
             }
-            if (!found) {
+        }
+        // Both ends onto the same other line, running along it (a short dash
+        // of a dashed lead-in next to the previous dash): only the closer end
+        // joins it, the other stays a dead end and leads on (to the next dash
+        // or the taxiway). A bar across a line keeps both.
+        if (snaps[0].found && snaps[1].found && snaps[0].j == snaps[1].j && snaps[0].j != i) {
+            const Snap &near = snaps[snaps[0].d <= snaps[1].d ? 0 : 1];
+            const auto &pj = *polys[near.j];
+            const Vec2 own = pi.back() - pi.front(), other = pj[near.k + 1] - pj[near.k];
+            const float lo = length(own), lt = length(other);
+            if (lo > 1e-3f && lt > 1e-3f && std::abs((own.x * other.x + own.y * other.y) / (lo * lt)) > 0.9f) {
+                snaps[&near == &snaps[0] ? 1 : 0].found = false;
+            }
+        }
+        for (int e = 0; e < 2; ++e) {
+            const Snap &sn = snaps[e];
+            if (!sn.found) {
                 continue;
             }
-            const auto &pj = *polys[bj];
-            const Vec2 q = pj[bk] + (pj[bk + 1] - pj[bk]) * static_cast<float>(bt);
+            const std::size_t end = e == 0 ? 0 : pi.size() - 1;
+            const auto &pj = *polys[sn.j];
+            const Vec2 q = pj[sn.k] + (pj[sn.k + 1] - pj[sn.k]) * static_cast<float>(sn.t);
             const int node = static_cast<int>(raw.size());
             raw.push_back(q);
-            splits[bj][bk].push_back({bt, node});
+            splits[sn.j][sn.k].push_back({sn.t, node});
             links.emplace_back(vertexNode[i][end], node);
         }
     }
@@ -323,8 +347,9 @@ void linkSplits(Graph &graph)
 
 // Adds the guide lines graph `lines` to the network graph `net` (two-way,
 // lineCostFactor) and joins every line node within lineJoinM of a network
-// edge to that edge.
-void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
+// edge to that edge; dead ends from up to lineEndJoinM, unless that hop passes
+// a parking position in `stands`.
+void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt, const std::vector<StartupShape> &stands)
 {
     const auto netSegments = net.segments.size();
     const int offset = static_cast<int>(net.nodes.size());
@@ -366,26 +391,53 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt)
         }
         net.addSegment(a, b, oneWay, opt.lineCostFactor, -1, 0, true);
     }
-    // Line points near a network edge (dead ends from farther away)
-    std::vector<int> degree(lines.nodes.size(), 0);
+    // Line points near a network edge; dead ends also from farther away (a
+    // lead-in ending short of the taxiway), unless the hop passes within
+    // otherStandRadiusM of a parking position (running past a stand, e.g. from
+    // the outer end of a bar across its lead-in). Degree = distinct
+    // neighbours: a line drawn twice in the data still ends there.
+    std::vector<std::vector<int>> neighbours(lines.nodes.size());
     for (const Segment &s : lines.segments) {
-        ++degree[static_cast<std::size_t>(s.a)];
-        ++degree[static_cast<std::size_t>(s.b)];
+        neighbours[static_cast<std::size_t>(s.a)].push_back(s.b);
+        neighbours[static_cast<std::size_t>(s.b)].push_back(s.a);
     }
+    for (auto &nb : neighbours) {
+        std::sort(nb.begin(), nb.end());
+        nb.erase(std::unique(nb.begin(), nb.end()), nb.end());
+    }
+    auto passesStand = [&](Vec2 p, Vec2 q) {
+        Bounds hop;
+        hop.add(p);
+        hop.add(q);
+        const auto r = static_cast<float>(opt.otherStandRadiusM);
+        for (const auto &st : stands) {
+            if (st.pos.x < hop.min.x - r || st.pos.x > hop.max.x + r || st.pos.y < hop.min.y - r ||
+                st.pos.y > hop.max.y + r || length(st.pos - p) < opt.lineJoinM) {
+                continue; // far off, or the line ends at it
+            }
+            double t;
+            if (project(st.pos, p, q, t) < opt.otherStandRadiusM) {
+                return true;
+            }
+        }
+        return false;
+    };
     for (std::size_t i = 0; i < lines.nodes.size(); ++i) {
         const Vec2 p = lines.nodes[i];
-        double best = degree[i] <= 1 ? opt.lineEndJoinM : opt.lineJoinM;
+        double best = neighbours[i].size() <= 1 ? opt.lineEndJoinM : opt.lineJoinM;
         int bestSeg = -1;
         double bestT = 0.0;
         for (std::size_t k = 0; k < netSegments; ++k) {
             const Segment &seg = net.segments[k];
+            const Vec2 sa = net.nodes[static_cast<std::size_t>(seg.a)], sb = net.nodes[static_cast<std::size_t>(seg.b)];
             double t;
-            const double d = project(p, net.nodes[static_cast<std::size_t>(seg.a)], net.nodes[static_cast<std::size_t>(seg.b)], t);
-            if (d < best) {
-                best = d;
-                bestSeg = static_cast<int>(k);
-                bestT = t;
+            const double d = project(p, sa, sb, t);
+            if (d >= best || (d > opt.lineJoinM && passesStand(p, sa + (sb - sa) * static_cast<float>(t)))) {
+                continue;
             }
+            best = d;
+            bestSeg = static_cast<int>(k);
+            bestT = t;
         }
         if (bestSeg < 0) {
             continue;
@@ -1025,7 +1077,7 @@ bool buildGraph(const aptdat::Airport &airport, const MapGeometry &geometry, Vec
                 areas[static_cast<std::size_t>(i)].add(Vec2{c.x - r, c.y - r});
                 areas[static_cast<std::size_t>(i)].add(Vec2{c.x + r, c.y + r});
             }
-            mergeLines(graph, linesGraph(geometry, opt, areas, standPoints), opt);
+            mergeLines(graph, linesGraph(geometry, opt, areas, standPoints), opt, geometry.startups);
         }
     }
     if (graph.segments.empty()) {

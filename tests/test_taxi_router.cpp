@@ -631,3 +631,40 @@ TEST_CASE("taxi route: no hairpin over a short piece (two allowed turns)", "[rou
     CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "B") == r.taxiways.end());
     CHECK(r.warnings.empty());
 }
+
+TEST_CASE("taxi route: a dashed lead-in leads on to the taxiway beyond its last dash", "[route]")
+{
+    // Stand at (50, 40) facing south, between A (y 0) and C (y 100). Its
+    // lead-in: solid from A (y 4) through the stand to y 70, then two dashes
+    // (73.5-75.5, 79-80.5); the last one ends 19.5 m short of C and only 5 m
+    // from the previous dash. The stand is entered from C, the way it faces -
+    // also when every line is drawn twice (as some sceneries do).
+    auto airport = [](bool twice) {
+        std::string text = square(false);
+        auto line = [&](double y0, double y1) {
+            char row[256];
+            std::snprintf(row, sizeof row, "120 lead\n111 %.9f %.9f 1\n115 %.9f %.9f\n", y0 * kM, 50 * kM, y1 * kM,
+                          50 * kM);
+            return std::string(row) + (twice ? std::string(row) : std::string());
+        };
+        char stand[128];
+        std::snprintf(stand, sizeof stand, "1300 %.9f %.9f 180 tie_down props Spot\n", 40 * kM, 50 * kM);
+        text.insert(text.find("99\n"), stand + line(4, 70) + line(73.5, 75.5) + line(79, 80.5));
+        return text;
+    };
+    for (const bool twice : {false, true}) {
+        INFO("lines drawn twice: " << twice);
+        const Fixture f(airport(twice));
+        const auto r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0));
+        REQUIRE(r.ok);
+        CHECK(std::find(r.taxiways.begin(), r.taxiways.end(), "C") != r.taxiways.end());
+        // The last stretch runs south (towards -y) onto the stand
+        const Vec2 stand = f.at(50, 40);
+        std::size_t k = r.points.size() - 1;
+        while (k > 0 && length(r.points[k] - stand) < 5.0f) {
+            --k;
+        }
+        CHECK(r.points[k].y - stand.y >= 5.0f);
+        CHECK(std::abs(r.points[k].x - stand.x) < 2.0f);
+    }
+}
