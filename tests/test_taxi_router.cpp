@@ -441,3 +441,160 @@ TEST_CASE("manual route: one-way taxiways and errors", "[route]")
     CHECK(!plan("").ok);
     CHECK(plan("Stand 1").ok); // destination only: the automatic route
 }
+
+namespace {
+
+// The square with a stand on taxiway C (D - C, y = 100) at x = 50, facing `headingDeg`
+std::string squareWithStandOnC(double headingDeg)
+{
+    std::string text = square(false);
+    char row[128];
+    std::snprintf(row, sizeof row, "1300 %.9f %.9f %.1f gate jets S\n", 100 * kM, 50 * kM, headingDeg);
+    text.insert(text.find("99\n"), row);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("taxi route: a stand reachable from both sides is entered the way it faces", "[route]")
+{
+    // From south of A: over A and B, C is reached at its east end (250 m, arriving
+    // westbound); over the runway (5 x 100 m) at its west end (eastbound)
+    const auto lastLegX = [](const TaxiRoute &r) { // < 0: came from the west
+        for (std::size_t k = r.points.size() - 1; k > 0; --k) {
+            if (std::abs(r.points[k - 1].x - r.points.back().x) > 1.0f) {
+                return r.points[k - 1].x - r.points.back().x;
+            }
+        }
+        return 0.0f;
+    };
+    {
+        const Fixture f(squareWithStandOnC(270.0)); // faces west: the short way fits
+        const auto r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0));
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B", "C"});
+        CHECK(lastLegX(r) > 0.0f);
+    }
+    {
+        const Fixture f(squareWithStandOnC(90.0)); // faces east: worth the runway (penalty 300 m)
+        auto r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0));
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"09/27", "C"});
+        CHECK(lastLegX(r) < 0.0f);
+        CHECK(r.warnings.empty());
+
+        // Without the preference: the short way, against the stand - but not
+        // past it and back (no turning on the spot)
+        RouteOptions opt;
+        opt.arrivalAgainstHeadingCostM = 0.0;
+        r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0), opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B", "C"});
+        const Vec2 stand = f.at(50, 100);
+        for (const Vec2 p : r.points) {
+            if (std::abs(p.y - stand.y) < 1.0f) { // on C
+                CHECK(p.x >= stand.x - 0.5f);
+            }
+        }
+    }
+}
+
+TEST_CASE("taxi route: other parking positions are not taxied through", "[route]")
+{
+    // Destination stand east of C (as squareWithStand); another stand on A
+    // (x 50) and - second case - one on the runway too
+    auto withStands = [](bool onRunwayToo) {
+        std::string text = squareWithStand(false);
+        char rows[256];
+        std::snprintf(rows, sizeof rows, "1300 0 %.9f 90 tie_down props On A\n%s", 50 * kM,
+                      onRunwayToo ? "1300 0.000449661 0 0 tie_down props On RWY\n" : ""); // 50 m north of A
+        text.insert(text.find("99\n"), rows);
+        return text;
+    };
+    {
+        const Fixture f(withStands(false));
+        REQUIRE(f.geo.startups.size() == 2);
+        auto r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0));
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"09/27", "C"}); // around "On A", over the runway
+        CHECK(r.warnings.empty());
+
+        RouteOptions opt;
+        opt.otherStandCostM = 0.0;
+        r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0), opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B"}); // straight through it
+    }
+    {
+        const Fixture f(withStands(true)); // both ways blocked: through one, named
+        REQUIRE(f.geo.startups.size() == 3);
+        const auto r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0));
+        REQUIRE(r.ok);
+        REQUIRE(r.warnings.size() == 1);
+        CHECK(r.warnings[0].find("Crosses parking position On") != std::string::npos);
+        // Starting at a stand: that one does not count
+        const auto out = planTaxiRouteTo(f.apt, f.geo, f.at(50, 0), Destination::parking(0));
+        REQUIRE(out.ok);
+        CHECK(out.taxiways == std::vector<std::string>{"A", "B"});
+        CHECK(out.warnings.empty());
+    }
+}
+
+TEST_CASE("taxi route: a plain yellow line through the stand is its lead-in", "[route]")
+{
+    // Stand at (60, 50) facing north-west; a single solid yellow line (apt.dat
+    // type 2, no guide line) from taxiway B at (100, 20) through it to (20, 80)
+    std::string text = square(false);
+    char rows[512];
+    std::snprintf(rows, sizeof rows,
+                  "1300 %.9f %.9f 307 tie_down props Spot\n"
+                  "120 row\n111 %.9f %.9f 2\n115 %.9f %.9f\n",
+                  50 * kM, 60 * kM, 20 * kM, 100 * kM, 80 * kM, 20 * kM);
+    text.insert(text.find("99\n"), rows);
+    const Fixture f(text);
+    REQUIRE(f.geo.lines.size() == 1);
+    CHECK_FALSE(f.geo.lines[0].guide);
+
+    auto r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0));
+    REQUIRE(r.ok);
+    // A, B to y 20, along the line (50 m) - not B to y 50 and a 40 m hop across
+    CHECK(r.lengthM == Approx(10 + 100 + 20 + 50).margin(1.0));
+
+    RouteOptions opt;
+    opt.standLineM = -1.0; // off: the line is not used
+    opt.behindStandM = 0.0; // (nor straight behind: the nearest points only)
+    r = planTaxiRouteTo(f.apt, f.geo, f.at(0, -10), Destination::parking(0), opt);
+    REQUIRE(r.ok);
+    CHECK(r.lengthM == Approx(10 + 60 + 50).margin(1.0)); // along A to x 60, a 50 m hop north
+}
+
+TEST_CASE("taxi route: a stand without lead-in line is entered from straight behind", "[route]")
+{
+    // Diagonal taxiway T (0, 0) - (200, 100); stand at (100, 100) facing 297.
+    // The nearest point of T is (120, 60), off to the side (hop 333 deg); the
+    // ray straight behind the stand (117 deg) meets T at about (150, 75).
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XBHD Behind\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 0 both 0 A\n"
+                  "1201 %.9f %.9f both 1 B\n"
+                  "1202 0 1 twoway taxiway_C T\n"
+                  "1300 %.9f %.9f 297 tie_down props Spot\n"
+                  "99\n",
+                  100 * kM, 200 * kM, 100 * kM, 100 * kM);
+    const Fixture f(text);
+    const auto bearingOfHop = [](const TaxiRoute &r) {
+        const Vec2 d = r.points.back() - r.points[r.points.size() - 2];
+        return std::fmod(std::atan2(d.x, d.y) * 180.0 / 3.14159265358979 + 360.0, 360.0);
+    };
+    auto r = planTaxiRouteTo(f.apt, f.geo, f.at(205, 100), Destination::parking(0));
+    REQUIRE(r.ok);
+    CHECK(bearingOfHop(r) == Approx(297).margin(3.0));
+
+    RouteOptions opt;
+    opt.behindStandM = 0.0; // off: only the nearest point
+    r = planTaxiRouteTo(f.apt, f.geo, f.at(205, 100), Destination::parking(0), opt);
+    REQUIRE(r.ok);
+    CHECK(bearingOfHop(r) == Approx(333.4).margin(3.0));
+}

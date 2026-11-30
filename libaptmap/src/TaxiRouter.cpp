@@ -3,8 +3,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
+#include <optional>
+#include <numbers>
 #include <queue>
 #include <unordered_map>
 
@@ -107,16 +110,43 @@ Graph networkGraph(const aptdat::Airport &apt, const MapGeometry &g, const Route
     return graph;
 }
 
+// A plain yellow marking that is not a guide line (apt.dat types 2 / 52,
+// "miscellaneous boundary", single solid yellow - looks like a centreline)
+// running through one of `standPoints` (within standLineM): some sceneries
+// paint the line to a parking position that way (EDDM 801C).
+bool isStandLine(const LineShape &l, const std::vector<Vec2> &standPoints, const RouteOptions &opt)
+{
+    if (l.guide || !l.taxi || l.cls != LineClass::Other || standPoints.empty()) {
+        return false;
+    }
+    for (const Vec2 p : standPoints) {
+        const auto r = static_cast<float>(opt.standLineM);
+        if (p.x < l.bounds.min.x - r || p.x > l.bounds.max.x + r || p.y < l.bounds.min.y - r || p.y > l.bounds.max.y + r) {
+            continue;
+        }
+        for (std::size_t k = 1; k < l.points.size(); ++k) {
+            double t;
+            if (project(p, l.points[k - 1], l.points[k], t) <= opt.standLineM) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 // Guide lines as a graph: polyline vertices, an end close to another line
-// joins it (T-junctions), points closer than lineMergeM are merged.
-Graph linesGraph(const MapGeometry &g, const RouteOptions &opt, const std::vector<Bounds> &areas = {})
+// joins it (T-junctions), points closer than lineMergeM are merged. Plain
+// yellow lines through `standPoints` (start / destination stand) count as
+// guide lines too (isStandLine).
+Graph linesGraph(const MapGeometry &g, const RouteOptions &opt, const std::vector<Bounds> &areas,
+                 const std::vector<Vec2> &standPoints)
 {
     std::vector<const std::vector<Vec2> *> polys;
     std::vector<Bounds> polyBounds;
     for (const auto &l : g.lines) {
         const bool inArea = areas.empty() || std::any_of(areas.begin(), areas.end(),
                                                          [&](const Bounds &b) { return b.intersects(l.bounds); });
-        if (l.guide && l.points.size() >= 2 && inArea) {
+        if ((l.guide || isStandLine(l, standPoints, opt)) && l.points.size() >= 2 && inArea) {
             polys.push_back(&l.points);
             polyBounds.push_back(l.bounds);
         }
@@ -492,11 +522,426 @@ int attach(Graph &graph, Vec2 p, const RouteOptions &opt, bool isStart, std::vec
     return at;
 }
 
+// Name of a stand without a trailing letter suffix of alternative positions
+// ("802C" -> "802", "113X" -> "113"); unchanged if it does not end in a
+// letter after a digit ("G22", "Apron").
+std::string_view standBase(std::string_view name)
+{
+    std::size_t n = name.size();
+    while (n > 0 && std::isalpha(static_cast<unsigned char>(name[n - 1]))) {
+        --n;
+    }
+    return n > 0 && n < name.size() && std::isdigit(static_cast<unsigned char>(name[n - 1])) ? name.substr(0, n)
+                                                                                                : name;
+}
+
+// Parking positions a route must not cross: all but those next to the start
+// (where the aircraft is parked) and to a parking destination - the stand
+// itself and its alternative positions for other aircraft sizes (within
+// sameStandRadiusM, or named alike within 3 times that: 802A / 802B / 802C).
+// Indices into startups.
+std::vector<int> standsToAvoid(const MapGeometry &geometry, Vec2 from, const Destination &to, const RouteOptions &opt)
+{
+    const bool toStand = to.kind == Destination::Kind::Parking && to.valid(geometry);
+    const StartupShape *dest = toStand ? &geometry.startups[static_cast<std::size_t>(to.index)] : nullptr;
+    std::vector<int> stands;
+    for (std::size_t i = 0; i < geometry.startups.size(); ++i) {
+        const StartupShape &s = geometry.startups[i];
+        if (length(s.pos - from) <= opt.sameStandRadiusM) {
+            continue;
+        }
+        if (dest) {
+            const float d = length(s.pos - dest->pos);
+            if (d <= opt.sameStandRadiusM ||
+                (d <= 3.0 * opt.sameStandRadiusM && !s.name.empty() && standBase(s.name) != s.name &&
+                 standBase(s.name) == standBase(dest->name))) {
+                continue;
+            }
+        }
+        stands.push_back(static_cast<int>(i));
+    }
+    return stands;
+}
+
+// Bucket grid of points (parking positions) for "which are near this segment"
+class PointGrid {
+public:
+    PointGrid(const MapGeometry &g, const std::vector<int> &indices, double cell) : g_(g), cell_(cell)
+    {
+        for (const int i : indices) {
+            const Vec2 p = g.startups[static_cast<std::size_t>(i)].pos;
+            cells_[key(cellOf(p.x), cellOf(p.y))].push_back(i);
+        }
+    }
+    // Calls f(index) for each point within `radius` of segment ab
+    template <typename F>
+    void near(Vec2 a, Vec2 b, double radius, F &&f) const
+    {
+        const long long x0 = cellOf(std::min(a.x, b.x) - radius), x1 = cellOf(std::max(a.x, b.x) + radius);
+        const long long y0 = cellOf(std::min(a.y, b.y) - radius), y1 = cellOf(std::max(a.y, b.y) + radius);
+        for (long long cx = x0; cx <= x1; ++cx) {
+            for (long long cy = y0; cy <= y1; ++cy) {
+                const auto it = cells_.find(key(cx, cy));
+                if (it == cells_.end()) {
+                    continue;
+                }
+                for (const int i : it->second) {
+                    double t;
+                    if (project(g_.startups[static_cast<std::size_t>(i)].pos, a, b, t) < radius) {
+                        f(i);
+                    }
+                }
+            }
+        }
+    }
+
+private:
+    long long cellOf(double v) const { return static_cast<long long>(std::floor(v / cell_)); }
+    static long long key(long long x, long long y) { return (x << 32) ^ (y & 0xffffffffLL); }
+    const MapGeometry                                &g_;
+    double                                            cell_;
+    std::unordered_map<long long, std::vector<int>>   cells_;
+};
+
+// Every edge passing within otherStandRadiusM of one of `stands` costs
+// otherStandCostM more (taxiing over another parking position).
+void avoidStands(Graph &graph, const MapGeometry &geometry, const std::vector<int> &stands, const RouteOptions &opt)
+{
+    if (stands.empty() || opt.otherStandCostM <= 0.0) {
+        return;
+    }
+    const PointGrid grid(geometry, stands, 64.0);
+    for (std::size_t u = 0; u < graph.adj.size(); ++u) {
+        for (Edge &e : graph.adj[u]) {
+            bool hit = false;
+            grid.near(graph.nodes[u], graph.nodes[static_cast<std::size_t>(e.to)], opt.otherStandRadiusM,
+                      [&](int) { hit = true; });
+            if (hit) {
+                e.cost += opt.otherStandCostM;
+            }
+        }
+    }
+}
+
+// Warning naming the parking positions in `stands` the route passes over
+void addStandsPassedWarning(const MapGeometry &geometry, const std::vector<int> &stands, const RouteOptions &opt,
+                            TaxiRoute &route)
+{
+    if (stands.empty() || route.points.size() < 2) {
+        return;
+    }
+    const PointGrid grid(geometry, stands, 64.0);
+    std::vector<int> passed;
+    for (std::size_t k = 1; k < route.points.size(); ++k) {
+        grid.near(route.points[k - 1], route.points[k], opt.otherStandRadiusM, [&](int i) {
+            if (std::find(passed.begin(), passed.end(), i) == passed.end()) {
+                passed.push_back(i);
+            }
+        });
+    }
+    if (passed.empty()) {
+        return;
+    }
+    std::string names;
+    for (const int i : passed) {
+        names += (names.empty() ? "" : ", ") + parkingName(geometry.startups[static_cast<std::size_t>(i)]);
+    }
+    route.warnings.push_back((passed.size() == 1 ? "Crosses parking position " : "Crosses parking positions ") +
+                             names + " (no way around found).");
+}
+
+// Directed edges of a graph numbered for searches whose state is the edge
+// last taxied (so the direction of travel is known): id offset[u] + k is
+// adj[u][k]; id count() is "at the start, not moving yet".
+struct EdgeIndex {
+    std::vector<int> offset; // per node, + 1 at the end
+    std::vector<int> from;   // per edge id
+
+    explicit EdgeIndex(const Graph &g) : offset(g.adj.size() + 1, 0)
+    {
+        for (std::size_t u = 0; u < g.adj.size(); ++u) {
+            offset[u + 1] = offset[u] + static_cast<int>(g.adj[u].size());
+        }
+        from.resize(static_cast<std::size_t>(offset.back()));
+        for (std::size_t u = 0; u < g.adj.size(); ++u) {
+            for (int id = offset[u]; id < offset[u + 1]; ++id) {
+                from[static_cast<std::size_t>(id)] = static_cast<int>(u);
+            }
+        }
+    }
+    int count() const { return offset.back(); }
+    const Edge &edge(const Graph &g, int id) const
+    {
+        const int u = from[static_cast<std::size_t>(id)];
+        return g.adj[static_cast<std::size_t>(u)][static_cast<std::size_t>(id - offset[static_cast<std::size_t>(u)])];
+    }
+    int id(int u, const Edge &e, const Graph &g) const
+    {
+        return offset[static_cast<std::size_t>(u)] + static_cast<int>(&e - g.adj[static_cast<std::size_t>(u)].data());
+    }
+    // Node reached by state `id` (start node for count())
+    int node(const Graph &g, int id, int start) const { return id == count() ? start : edge(g, id).to; }
+    // The edge of state `id` as a vector (zero at the start)
+    Vec2 piece(const Graph &g, int id) const
+    {
+        if (id == count()) {
+            return {};
+        }
+        return g.nodes[static_cast<std::size_t>(edge(g, id).to)] - g.nodes[static_cast<std::size_t>(from[static_cast<std::size_t>(id)])];
+    }
+};
+
+// Taxiing `next` right after `piece` turns by more than the angle whose
+// cosine is `minCos` (pieces under 0.5 m have no direction).
+bool turnsBack(Vec2 piece, Vec2 next, float minCos)
+{
+    const float la = length(piece), lb = length(next);
+    return la >= 0.5f && lb >= 0.5f && (piece.x * next.x + piece.y * next.y) / (la * lb) < minCos;
+}
+
+// Search states: (edge taxied last, the last piece of at least kLongPieceM
+// before it, stage), created as they are reached. Keeping that long piece in
+// the state lets a turnaround made of several short pieces (joins between a
+// line and a taxiway, split stubs) be seen - each next piece is checked
+// against it too - and keeps the search exact: the direction does not depend
+// on which path reached a short piece first.
+class TurnSearch {
+public:
+    static constexpr float kLongPieceM = 5.0f;
+
+    TurnSearch(const Graph &g, const EdgeIndex &edges, int start, int stages, double maxTurnDeg)
+        : g_(g), edges_(edges), start_(start), stages_(static_cast<std::uint64_t>(stages)),
+          minCos_(static_cast<float>(std::cos(maxTurnDeg * std::numbers::pi / 180.0)))
+    {
+    }
+    void reset()
+    {
+        ids_.clear();
+        edge.clear();
+        lastLong.clear();
+        stage.clear();
+        dist.clear();
+        prev.clear();
+        via.clear();
+    }
+    // Id of the state (edge id or -1 at the start, long piece or -1, stage); new ones unreached
+    int state(int edgeId, int lastLongId, int st)
+    {
+        const auto n = static_cast<std::uint64_t>(edges_.count()) + 1;
+        const std::uint64_t key = (static_cast<std::uint64_t>(edgeId + 1) * n + static_cast<std::uint64_t>(lastLongId + 1)) * stages_ +
+                                  static_cast<std::uint64_t>(st);
+        const auto [it, added] = ids_.try_emplace(key, static_cast<int>(edge.size()));
+        if (added) {
+            edge.push_back(edgeId);
+            lastLong.push_back(lastLongId);
+            stage.push_back(st);
+            dist.push_back(std::numeric_limits<double>::infinity());
+            prev.push_back(-1);
+            via.push_back(nullptr);
+        }
+        return it->second;
+    }
+    int node(int s) const
+    {
+        const int e = edge[static_cast<std::size_t>(s)];
+        return e < 0 ? start_ : edges_.edge(g_, e).to;
+    }
+    // Taxiing `next` in state s turns more sharply than maxTurnDeg (turnsBack):
+    // against the last edge, or - after a short one - against the last long piece
+    bool reverses(int s, Vec2 next) const
+    {
+        const int e = edge[static_cast<std::size_t>(s)];
+        if (e < 0) {
+            return false;
+        }
+        const Vec2 last = edges_.piece(g_, e);
+        if (turnsBack(last, next, minCos_)) {
+            return true;
+        }
+        const int longer = lastLong[static_cast<std::size_t>(s)];
+        return length(last) < kLongPieceM && longer >= 0 && turnsBack(edges_.piece(g_, longer), next, minCos_);
+    }
+    // State after taxiing `e` (one of adj[node(s)]) from state s, in stage `st`
+    int follow(int s, const Edge &e, int st)
+    {
+        const int cur = edge[static_cast<std::size_t>(s)];
+        int longer = lastLong[static_cast<std::size_t>(s)];
+        if (cur >= 0 && length(edges_.piece(g_, cur)) >= kLongPieceM) {
+            longer = cur;
+        }
+        return state(edges_.id(node(s), e, g_), longer, st);
+    }
+    // The same place in another stage
+    int withStage(int s, int st)
+    {
+        return state(edge[static_cast<std::size_t>(s)], lastLong[static_cast<std::size_t>(s)], st);
+    }
+
+    // Per state (index = id)
+    std::vector<int>          edge, lastLong, stage, prev;
+    std::vector<double>       dist;
+    std::vector<const Edge *> via;
+
+private:
+    const Graph                             &g_;
+    const EdgeIndex                         &edges_;
+    int                                      start_;
+    std::uint64_t                            stages_;
+    float                                    minCos_;
+    std::unordered_map<std::uint64_t, int>   ids_;
+};
+
+// Connects a parking destination (node `end` at its position) also to the
+// segments straight behind it: rays from the stand against its heading,
+// within +- behindStandAngleDeg, up to behindStandM; on each segment hit the
+// point whose ray is closest to straight behind. The hop from there rolls in
+// along the stand's heading (a stand without a lead-in line otherwise only
+// gets the nearest points of the segments around it, often to the side).
+// Not for a stand with a line or taxiway through it (its lead-in).
+// Before linkSplits (the hit points split their segments).
+void attachBehind(Graph &graph, int end, double headingDeg, const RouteOptions &opt)
+{
+    if (opt.behindStandM <= 0.0) {
+        return;
+    }
+    const Vec2 p = graph.nodes[static_cast<std::size_t>(end)];
+    // A line or taxiway through the stand is its lead-in: nothing to add (a
+    // hop from behind would run alongside it)
+    for (const Segment &sg : graph.segments) {
+        double t;
+        if (project(p, graph.nodes[static_cast<std::size_t>(sg.a)], graph.nodes[static_cast<std::size_t>(sg.b)], t) <=
+            opt.standLineM) {
+            return;
+        }
+    }
+    struct Hit {
+        int    seg;
+        double u;         // along the segment
+        double deviation; // ray angle off straight behind (deg)
+    };
+    std::vector<Hit> hits;
+    const auto segments = graph.segments.size(); // splitAt below adds none, but nodes
+    constexpr double kStepDeg = 2.5;
+    for (double off = 0.0; off <= opt.behindStandAngleDeg + 1e-9; off += kStepDeg) {
+        for (const double sign : {1.0, -1.0}) {
+            if (off == 0.0 && sign < 0.0) {
+                continue;
+            }
+            const double a = (headingDeg + 180.0 + sign * off) * std::numbers::pi / 180.0;
+            const double dx = std::sin(a), dy = std::cos(a);
+            // First segment the ray hits
+            double bestT = opt.behindStandM;
+            int bestSeg = -1;
+            double bestU = 0.0;
+            for (std::size_t k = 0; k < segments; ++k) {
+                const Segment &sg = graph.segments[k];
+                const Vec2 sa = graph.nodes[static_cast<std::size_t>(sg.a)];
+                const Vec2 sb = graph.nodes[static_cast<std::size_t>(sg.b)];
+                const double ex = sb.x - sa.x, ey = sb.y - sa.y;
+                const double den = dx * ey - dy * ex;
+                if (std::abs(den) < 1e-9) {
+                    continue; // parallel
+                }
+                const double qx = sa.x - p.x, qy = sa.y - p.y;
+                const double t = (qx * ey - qy * ex) / den; // along the ray
+                const double u = (qx * dy - qy * dx) / den; // along the segment
+                if (t > 1.0 && t < bestT && u >= 0.0 && u <= 1.0) {
+                    bestT = t;
+                    bestSeg = static_cast<int>(k);
+                    bestU = u;
+                }
+            }
+            if (bestSeg < 0) {
+                continue;
+            }
+            const auto known = std::find_if(hits.begin(), hits.end(), [&](const Hit &h) { return h.seg == bestSeg; });
+            if (known == hits.end()) {
+                hits.push_back({bestSeg, bestU, off}); // rays go outwards: the first hit is the straightest
+            }
+        }
+    }
+    for (const Hit &h : hits) {
+        const int on = splitAt(graph, h.seg, h.u);
+        graph.link(on, end, opt.attachCostFactor, -1, 0, true);
+    }
+}
+
+// Arrival at a parking position: the move onto the attachment point next to
+// it (the last edge before the short connection to the stand; that connection
+// itself if 5 m or longer) costs extra the more it points against the stand's heading, up to arrivalAgainstHeadingCostM
+// - a stand reachable from both sides is entered the way it faces. Each node
+// linked to `end` gets a copy that only the edges arriving at it lead to, with
+// their direction's cost, so the drawn route still passes the original node.
+void orientArrival(Graph &graph, int end, double headingDeg, const RouteOptions &opt)
+{
+    if (opt.arrivalAgainstHeadingCostM <= 0.0) {
+        return;
+    }
+    const double h = headingDeg * std::numbers::pi / 180.0;
+    const Vec2 want{static_cast<float>(std::sin(h)), static_cast<float>(std::cos(h))};
+    std::vector<int> ons;
+    for (std::size_t u = 0; u < graph.adj.size(); ++u) {
+        for (const Edge &e : graph.adj[u]) {
+            if (e.to == end) {
+                ons.push_back(static_cast<int>(u));
+            }
+        }
+    }
+    for (const int on : ons) {
+        auto &out = graph.adj[static_cast<std::size_t>(on)];
+        const auto hop = std::find_if(out.begin(), out.end(), [&](const Edge &e) { return e.to == end; });
+        const Edge last = *hop;
+        out.erase(hop);
+        // A longer hop onto the stand (no lead-in line to it) is the arrival
+        // direction itself, whichever way `on` is reached
+        const Vec2 hopDir = graph.nodes[static_cast<std::size_t>(end)] - graph.nodes[static_cast<std::size_t>(on)];
+        const bool hopCounts = length(hopDir) >= 5.0f;
+        std::vector<std::pair<int, Edge>> incoming;
+        for (std::size_t u = 0; u < graph.adj.size(); ++u) {
+            for (const Edge &e : graph.adj[u]) {
+                if (e.to == on) {
+                    incoming.emplace_back(static_cast<int>(u), e);
+                }
+            }
+        }
+        const int arrived = graph.addNode(graph.nodes[static_cast<std::size_t>(on)]);
+        for (auto [u, e] : incoming) {
+            const Vec2 d = hopCounts ? hopDir
+                                     : graph.nodes[static_cast<std::size_t>(on)] - graph.nodes[static_cast<std::size_t>(u)];
+            const float len = length(d);
+            if (len > 0.01f) {
+                const double cosAngle = (d.x * want.x + d.y * want.y) / len;
+                e.cost += opt.arrivalAgainstHeadingCostM * (1.0 - cosAngle) * 0.5;
+            }
+            e.to = arrived;
+            graph.adj[static_cast<std::size_t>(u)].push_back(e);
+        }
+        graph.adj[static_cast<std::size_t>(arrived)].push_back(last);
+    }
+}
+
+// Parking positions at the ends of a route: a parking destination and the
+// stands within sameStandRadiusM of the start (where the aircraft is parked).
+std::vector<Vec2> routeStandPoints(const MapGeometry &geometry, Vec2 from, const Destination &to, const RouteOptions &opt)
+{
+    std::vector<Vec2> points;
+    if (to.kind == Destination::Kind::Parking && to.valid(geometry)) {
+        points.push_back(to.position(geometry));
+    }
+    for (const auto &s : geometry.startups) {
+        if (length(s.pos - from) <= opt.sameStandRadiusM) {
+            points.push_back(s.pos);
+        }
+    }
+    return points;
+}
+
 // The graph to plan on: the taxi network with the guide lines near `from`
-// and `to` merged in, or - without a network - the guide lines alone.
+// and `to` merged in, or - without a network - the guide lines alone; plain
+// yellow lines through `standPoints` count as guide lines (isStandLine).
 // Sets route.source; false (and route.error) if there is neither.
 bool buildGraph(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
-                const RouteOptions &opt, Graph &graph, TaxiRoute &route)
+                const std::vector<Vec2> &standPoints, const RouteOptions &opt, Graph &graph, TaxiRoute &route)
 {
     if (!airport.taxiEdges.empty()) {
         graph = networkGraph(airport, geometry, opt);
@@ -510,11 +955,11 @@ bool buildGraph(const aptdat::Airport &airport, const MapGeometry &geometry, Vec
                 areas[static_cast<std::size_t>(i)].add(Vec2{c.x - r, c.y - r});
                 areas[static_cast<std::size_t>(i)].add(Vec2{c.x + r, c.y + r});
             }
-            mergeLines(graph, linesGraph(geometry, opt, areas), opt);
+            mergeLines(graph, linesGraph(geometry, opt, areas, standPoints), opt);
         }
     }
     if (graph.segments.empty()) {
-        graph = linesGraph(geometry, opt);
+        graph = linesGraph(geometry, opt, {}, standPoints);
         route.source = TaxiRoute::Source::Lines;
     }
     if (graph.segments.empty()) {
@@ -612,13 +1057,16 @@ std::string joined(const std::vector<std::string> &list)
 
 } // namespace
 
-TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
-                        const RouteOptions &opt)
+namespace {
+
+// planTaxiRoute; `arrivalHeadingDeg`: heading of a parking position at `to` (see orientArrival)
+TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
+                    const RouteOptions &opt, std::optional<double> arrivalHeadingDeg, const Destination &toStand)
 {
     TaxiRoute route;
     route.aircraftClass = opt.aircraftClass;
     Graph graph;
-    if (!buildGraph(airport, geometry, from, to, opt, graph, route)) {
+    if (!buildGraph(airport, geometry, from, to, routeStandPoints(geometry, from, toStand, opt), opt, graph, route)) {
         return route;
     }
 
@@ -633,55 +1081,78 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
         route.error = "The destination is too far from the taxiways.";
         return route;
     }
+    if (arrivalHeadingDeg) {
+        attachBehind(graph, end, *arrivalHeadingDeg, opt);
+    }
     // Split points (joins, crossings, start / end) connected along their segments;
     // also covers start and end on one segment
     linkSplits(graph);
+    if (arrivalHeadingDeg) {
+        orientArrival(graph, end, *arrivalHeadingDeg, opt);
+    }
+    const std::vector<int> avoid = standsToAvoid(geometry, from, toStand, opt);
+    avoidStands(graph, geometry, avoid, opt);
 
-    // Dijkstra; with `limit` taxiways narrower than that class are closed
-    const auto n = graph.nodes.size();
-    std::vector<double> dist;
-    std::vector<int> prev;
-    std::vector<const Edge *> via; // edge used to reach each node
-    auto search = [&](char limit) {
-        dist.assign(n, std::numeric_limits<double>::infinity());
-        prev.assign(n, -1);
-        via.assign(n, nullptr);
+    // Dijkstra over the edges taxied (direction of travel known, TurnSearch);
+    // with `limit` taxiways narrower than that class are closed, with
+    // `noTurns` turning back on the spot is (an aircraft does not reverse)
+    const EdgeIndex edgeIndex(graph);
+    TurnSearch states(graph, edgeIndex, start, 1, opt.maxTurnDeg);
+    int target = -1;
+    auto search = [&](char limit, bool noTurns) {
+        states.reset();
+        target = -1;
         using Item = std::pair<double, int>;
         std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
-        dist[static_cast<std::size_t>(start)] = 0.0;
-        queue.push({0.0, start});
+        const int first = states.state(-1, -1, 0);
+        states.dist[static_cast<std::size_t>(first)] = 0.0;
+        queue.push({0.0, first});
         while (!queue.empty()) {
-            const auto [d, u] = queue.top();
+            const auto [d, s] = queue.top();
             queue.pop();
-            if (d > dist[static_cast<std::size_t>(u)]) {
+            if (d > states.dist[static_cast<std::size_t>(s)]) {
                 continue;
             }
+            const int u = states.node(s);
             if (u == end) {
+                target = s;
                 return true;
             }
             for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
                 if (limit && e.width && e.width < limit) {
                     continue; // too narrow for the aircraft
                 }
+                const Vec2 piece = graph.nodes[static_cast<std::size_t>(e.to)] - graph.nodes[static_cast<std::size_t>(u)];
+                if (noTurns && states.reverses(s, piece)) {
+                    continue;
+                }
+                const int t = states.follow(s, e, 0);
                 const double nd = d + e.cost;
-                if (nd < dist[static_cast<std::size_t>(e.to)]) {
-                    dist[static_cast<std::size_t>(e.to)] = nd;
-                    prev[static_cast<std::size_t>(e.to)] = u;
-                    via[static_cast<std::size_t>(e.to)] = &e;
-                    queue.push({nd, e.to});
+                if (nd < states.dist[static_cast<std::size_t>(t)]) {
+                    states.dist[static_cast<std::size_t>(t)] = nd;
+                    states.prev[static_cast<std::size_t>(t)] = s;
+                    states.via[static_cast<std::size_t>(t)] = &e;
+                    queue.push({nd, t});
                 }
             }
         }
-        return std::isfinite(dist[static_cast<std::size_t>(end)]);
+        return false;
     };
     const char limit = route.source == TaxiRoute::Source::Network ? opt.aircraftClass : 0;
     route.sizeChecked = true;
-    if (!search(limit)) {
-        if (!limit || !search(0)) {
-            route.error = "No connection along the taxiways to the destination.";
-            return route;
+    bool turns = false;
+    if (!search(limit, true)) {
+        turns = search(limit, false);
+        if (!turns) {
+            if (!limit || (!search(0, true) && !(turns = search(0, false)))) {
+                route.error = "No connection along the taxiways to the destination.";
+                return route;
+            }
+            route.sizeChecked = false; // only possible over taxiways too narrow for the aircraft
         }
-        route.sizeChecked = false; // only possible over taxiways too narrow for the aircraft
+    }
+    if (turns) {
+        route.warnings.push_back("The route turns back on the spot (no other way found).");
     }
     if (route.source == TaxiRoute::Source::Lines) {
         route.sizeChecked = opt.aircraftClass == 0; // the lines carry no width classes
@@ -689,15 +1160,33 @@ TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geome
 
     std::vector<int> path;
     std::vector<const Edge *> edges;
-    for (int v = end; v >= 0; v = prev[static_cast<std::size_t>(v)]) {
-        path.push_back(v);
-        edges.push_back(via[static_cast<std::size_t>(v)]);
+    for (int st = target; st >= 0; st = states.prev[static_cast<std::size_t>(st)]) {
+        path.push_back(states.node(st));
+        edges.push_back(states.via[static_cast<std::size_t>(st)]);
     }
     std::reverse(path.begin(), path.end());
     std::reverse(edges.begin(), edges.end());
     fillPath(graph, path, edges, opt, route);
     route.ok = true;
+    addStandsPassedWarning(geometry, avoid, opt, route);
     return route;
+}
+
+} // namespace
+
+TaxiRoute planTaxiRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
+                        const RouteOptions &opt)
+{
+    return planRoute(airport, geometry, from, to, opt, std::nullopt, {});
+}
+
+// Heading of a parking destination (arrival direction), none for a runway end
+static std::optional<double> arrivalHeading(const MapGeometry &geometry, const Destination &to)
+{
+    if (to.kind != Destination::Kind::Parking) {
+        return std::nullopt;
+    }
+    return geometry.startups[static_cast<std::size_t>(to.index)].headingDeg;
 }
 
 TaxiRoute planTaxiRouteTo(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,
@@ -708,7 +1197,7 @@ TaxiRoute planTaxiRouteTo(const aptdat::Airport &airport, const MapGeometry &geo
         route.error = "No destination.";
         return route;
     }
-    TaxiRoute route = planTaxiRoute(airport, geometry, from, to.position(geometry), opt);
+    TaxiRoute route = planRoute(airport, geometry, from, to.position(geometry), opt, arrivalHeading(geometry, to), to);
     addStandWarning(geometry, to, opt, route);
     return route;
 }
@@ -774,7 +1263,9 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
     }
 
     Graph graph;
-    if (!buildGraph(airport, geometry, from, hasDest ? spec.destination.position(geometry) : from, opt, graph, route)) {
+    if (!buildGraph(airport, geometry, from, hasDest ? spec.destination.position(geometry) : from,
+                    routeStandPoints(geometry, from, hasDest ? spec.destination : Destination{}, opt), opt, graph,
+                    route)) {
         return route;
     }
     if (route.source != TaxiRoute::Source::Network) {
@@ -794,8 +1285,18 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
             route.error = "The destination is too far from the taxiways.";
             return route;
         }
+        if (const auto heading = arrivalHeading(geometry, spec.destination)) {
+            attachBehind(graph, end, *heading, opt);
+        }
     }
     linkSplits(graph);
+    if (hasDest) {
+        if (const auto heading = arrivalHeading(geometry, spec.destination)) {
+            orientArrival(graph, end, *heading, opt);
+        }
+    }
+    const std::vector<int> avoid = standsToAvoid(geometry, from, hasDest ? spec.destination : Destination{}, opt);
+    avoidStands(graph, geometry, avoid, opt);
 
     // Search over (node, stage). Per taxiway k (0-based) three stages:
     // 3k on the way to it (other taxiways allowed: gaps between the entered
@@ -846,51 +1347,63 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
                                                                                       : e.cost * opt.offListCostFactor;
     };
 
-    const std::size_t states = graph.nodes.size() * static_cast<std::size_t>(P);
-    std::vector<double> dist(states, kClosed);
-    std::vector<int> prev(states, -1);
-    std::vector<const Edge *> via(states, nullptr);
-    using Item = std::pair<double, int>;
-    std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
-    const int startState = start * P;
-    dist[static_cast<std::size_t>(startState)] = 0.0;
-    queue.push({0.0, startState});
+    // States: TurnSearch with the stage, so turning back on the spot can be
+    // excluded (first try; allowed only if there is no other way)
+    const EdgeIndex edgeIndex(graph);
+    TurnSearch states(graph, edgeIndex, start, P, opt.maxTurnDeg);
     int target = -1, maxStage = 0;
-    auto relax = [&](int fromState, int toState, double d, const Edge *e) {
-        if (d < dist[static_cast<std::size_t>(toState)]) {
-            dist[static_cast<std::size_t>(toState)] = d;
-            prev[static_cast<std::size_t>(toState)] = fromState;
-            via[static_cast<std::size_t>(toState)] = e;
-            queue.push({d, toState});
+    auto search = [&](bool noTurns) {
+        states.reset();
+        target = -1;
+        maxStage = 0;
+        using Item = std::pair<double, int>;
+        std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+        const int first = states.state(-1, -1, 0);
+        states.dist[static_cast<std::size_t>(first)] = 0.0;
+        queue.push({0.0, first});
+        auto relax = [&](int fromState, int toState, double d, const Edge *e) {
+            if (d < states.dist[static_cast<std::size_t>(toState)]) {
+                states.dist[static_cast<std::size_t>(toState)] = d;
+                states.prev[static_cast<std::size_t>(toState)] = fromState;
+                states.via[static_cast<std::size_t>(toState)] = e;
+                queue.push({d, toState});
+            }
+        };
+        while (!queue.empty()) {
+            const auto [d, s] = queue.top();
+            queue.pop();
+            if (d > states.dist[static_cast<std::size_t>(s)]) {
+                continue;
+            }
+            const int stage = states.stage[static_cast<std::size_t>(s)];
+            const int u = states.node(s);
+            maxStage = std::max(maxStage, stage);
+            if (hasDest ? (u == end && stage == 3 * L) : stage == 3 * L - 2) {
+                target = s;
+                return true;
+            }
+            // Join taxiway k where it leaves; after taxiing along it, on to the next one (or the destination)
+            if ((stage < 3 * L && stage % 3 == 0 && onTaxiway(u, stage / 3)) ||
+                (stage % 3 == 2 && (stage + 1 < 3 * L || hasDest))) {
+                relax(s, states.withStage(s, stage + 1), d, nullptr);
+            }
+            for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
+                const Vec2 piece = graph.nodes[static_cast<std::size_t>(e.to)] - graph.nodes[static_cast<std::size_t>(u)];
+                if (noTurns && states.reverses(s, piece)) {
+                    continue;
+                }
+                int next;
+                const double c = cost(e, stage, next);
+                if (c < kClosed) {
+                    relax(s, states.follow(s, e, next), d + c, &e);
+                }
+            }
         }
+        return false;
     };
-    while (!queue.empty()) {
-        const auto [d, s] = queue.top();
-        queue.pop();
-        if (d > dist[static_cast<std::size_t>(s)]) {
-            continue;
-        }
-        const int u = s / P, stage = s % P;
-        maxStage = std::max(maxStage, stage);
-        if (hasDest ? (u == end && stage == 3 * L) : stage == 3 * L - 2) {
-            target = s;
-            break;
-        }
-        // Join taxiway k where it leaves; after taxiing along it, on to the next one (or the destination)
-        if (stage < 3 * L && stage % 3 == 0) {
-            if (onTaxiway(u, stage / 3)) {
-                relax(s, s + 1, d, nullptr);
-            }
-        } else if (stage % 3 == 2 && (stage + 1 < 3 * L || hasDest)) {
-            relax(s, s + 1, d, nullptr);
-        }
-        for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
-            int next;
-            const double c = cost(e, stage, next);
-            if (c < kClosed) {
-                relax(s, e.to * P + next, d + c, &e);
-            }
-        }
+    bool turns = false;
+    if (!search(true)) {
+        turns = search(false);
     }
     if (target < 0) {
         const auto name = [&](int k) { return spec.taxiways[static_cast<std::size_t>(k)]; }; // 0-based
@@ -909,15 +1422,19 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
 
     std::vector<int> path;
     std::vector<const Edge *> edges;
-    for (int s = target; s >= 0; s = prev[static_cast<std::size_t>(s)]) {
-        path.push_back(s / P);
-        edges.push_back(via[static_cast<std::size_t>(s)]);
+    for (int st = target; st >= 0; st = states.prev[static_cast<std::size_t>(st)]) {
+        path.push_back(states.node(st));
+        edges.push_back(states.via[static_cast<std::size_t>(st)]);
     }
     std::reverse(path.begin(), path.end());
     std::reverse(edges.begin(), edges.end());
     fillPath(graph, path, edges, opt, route);
     route.ok = true;
     route.sizeChecked = route.narrowTaxiways.empty();
+    addStandsPassedWarning(geometry, avoid, opt, route);
+    if (turns) {
+        route.warnings.push_back("The route turns back on the spot (no other way found).");
+    }
 
     // Taxiways taken that were not entered
     std::vector<std::string> others;

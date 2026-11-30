@@ -73,6 +73,33 @@ struct RouteOptions {
     // Taxiways of a smaller class (apt.dat "taxiway_X") are avoided; if there
     // is no route without them, they are used and listed in narrowTaxiways.
     char   aircraftClass = 0;
+    // Parking destinations: arriving against the stand's heading costs up to
+    // this much (scaled by the angle: 0 along it, all of it opposite), so a
+    // stand reachable from both sides is entered the way it faces. 0 = off.
+    double arrivalAgainstHeadingCostM = 300.0;
+    // Other parking positions: a piece of route passing within
+    // otherStandRadiusM of one costs otherStandCostM more (taxiing through a
+    // stand); those within sameStandRadiusM of the start (where the aircraft
+    // is parked) or of a parking destination (the stand itself and its
+    // alternative positions) do not count. A route that still crosses one
+    // names it in the warnings.
+    double otherStandRadiusM = 8.0;
+    double otherStandCostM = 1000.0;
+    double sameStandRadiusM = 20.0;
+    // A plain yellow line that is no guide line (apt.dat 2 / 52, painted like
+    // a centreline) passing within standLineM of the start or destination
+    // stand is followed like a lead-in line (some sceneries mark stands so).
+    double standLineM = 2.0;
+    // Parking destinations are also connected to the first segment straight
+    // behind them (against the stand's heading, within +- behindStandAngleDeg,
+    // up to behindStandM away), so the last leg rolls in along the heading
+    // where the stand has no lead-in line. 0 m = off.
+    double behindStandAngleDeg = 25.0;
+    double behindStandM = 120.0;
+    // Sharpest turn from one piece of the route to the next (also across short
+    // pieces: joins, split stubs); sharper ones - turning back on the spot or
+    // looping around - only if there is no other way (then warned about).
+    double maxTurnDeg = 120.0;
     // Manual routes: other taxiways than those entered (before the first,
     // between two that do not meet, after the last) count this many times
     // their length, so entered ones that meet are joined directly.
