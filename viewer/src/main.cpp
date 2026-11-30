@@ -92,6 +92,7 @@ bool parseArgs(int argc, char **argv, Args &args)
             const char *v = value();
             if (!v) return false;
             args.screenshot = v;
+            args.view.usePrefs = false; // reproducible: default layers, nothing written
         } else if (a == "--route") {
             const char *v = value();
             if (!v) return false;

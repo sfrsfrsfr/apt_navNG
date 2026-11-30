@@ -32,6 +32,7 @@ struct ViewerOptions {
     bool                  taxiNetwork = false;
     std::string           route;              // "FROM,TO[,CLASS]": plan once the airport is shown
     std::string           manualRoute;        // "FROM:TAXIWAYS, DESTINATION[:CLASS]": manual route, likewise
+    bool                  usePrefs = true;    // layer switches from / to the prefs file (off for screenshots)
 };
 
 class ViewerApp {
@@ -88,6 +89,7 @@ private:
     aptmap::MapGeometry            geometry_;
     aptmap::Camera                 camera_;
     aptmap::MapLayers              layers_;
+    aptmap::MapLayers              savedLayers_;         // as last written to the prefs file
     aptmap::MapStyle               style_ = aptmap::MapStyle::dark();
     aptmap::DrawStats              drawStats_;
     double                         drawMs_ = 0.0;   // smoothed aptmap::drawMap time

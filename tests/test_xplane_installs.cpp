@@ -45,6 +45,46 @@ TEST_CASE("viewer prefs: remembered X-Plane folder", "[installs]")
     CHECK(*viewer::rememberedXPlaneRoot(file) == dir.path / "X-Plane 12");
 }
 
+TEST_CASE("viewer prefs: layer switches kept next to the X-Plane folder", "[installs]")
+{
+    aptnav::test::TempRoot dir;
+    const auto file = dir.path / "aptnav-viewer.ini";
+    aptmap::MapLayers layers;
+    viewer::rememberedLayers(layers, file); // no file: defaults stay
+    CHECK(layers == aptmap::MapLayers{});
+
+    REQUIRE(viewer::rememberXPlaneRoot(dir.path / "X-Plane 12", file));
+    layers.boundary = false;
+    layers.taxiNetwork = true;
+    REQUIRE(viewer::rememberLayers(layers, file));
+    CHECK(*viewer::rememberedXPlaneRoot(file) == dir.path / "X-Plane 12"); // kept
+
+    aptmap::MapLayers read;
+    viewer::rememberedLayers(read, file);
+    CHECK(read == layers);
+
+    REQUIRE(viewer::rememberXPlaneRoot(dir.path / "X-Plane 12.beta", file));
+    aptmap::MapLayers again;
+    viewer::rememberedLayers(again, file);
+    CHECK_FALSE(again.boundary); // the layers survive a new folder choice
+    CHECK(again.taxiNetwork);
+}
+
+TEST_CASE("viewer prefs: unknown keys, comments and bad values", "[installs]")
+{
+    aptnav::test::TempRoot dir;
+    const auto file = dir.write("aptnav-viewer.ini", "# comment = 1\nlayer.parking = 0\nlayer.runways = maybe\n"
+                                                    "future_key = x\n");
+    aptmap::MapLayers layers;
+    viewer::rememberedLayers(layers, file);
+    CHECK_FALSE(layers.startups);
+    CHECK(layers.runways); // not 0/1: default kept
+    REQUIRE(viewer::rememberLayers(layers, file));
+    const auto prefs = viewer::readPrefs(file);
+    CHECK(prefs.at("future_key") == "x"); // other keys survive
+    CHECK_FALSE(prefs.contains("# comment"));
+}
+
 TEST_CASE("installs: sub-folder listing for the folder browser", "[installs]")
 {
     aptnav::test::TempRoot dir; // has "Custom Scenery" already

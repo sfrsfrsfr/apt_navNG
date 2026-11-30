@@ -89,7 +89,11 @@ aptmap::Vec2 toVec(ImVec2 v)
 
 ViewerApp::ViewerApp(ViewerOptions options) : options_(std::move(options))
 {
-    layers_.taxiNetwork = options_.taxiNetwork;
+    if (options_.usePrefs) {
+        viewer::rememberedLayers(layers_);
+    }
+    layers_.taxiNetwork = layers_.taxiNetwork || options_.taxiNetwork;
+    savedLayers_ = layers_; // written on the first change of a switch
     camera_.headingUpDeg = options_.headingUpDeg;
     installs_ = aptdat::findXPlaneInstalls();
     startIndex(options_.xplaneRoot, options_.airport);
@@ -550,26 +554,6 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::TextDisabled("Type an ICAO code to open an airport.");
     }
 
-    if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_DefaultOpen)) {
-        if (ImGui::Checkbox("Boundary", &layers_.boundary) && autoFit_) {
-            fitPending_ = true; // the fitted area depends on it
-        }
-        ImGui::SameLine(width * 0.5f);
-        ImGui::Checkbox("Pavements", &layers_.pavements);
-        ImGui::Checkbox("Runways", &layers_.runways);
-        ImGui::SameLine(width * 0.5f);
-        ImGui::Checkbox("Taxi lines", &layers_.taxiLines);
-        ImGui::Checkbox("Taxi network", &layers_.taxiNetwork);
-        ImGui::SameLine(width * 0.5f);
-        ImGui::Checkbox("Taxiway names", &layers_.taxiwayLabels);
-        ImGui::Checkbox("Parking", &layers_.startups);
-        ImGui::SameLine(width * 0.5f);
-        ImGui::Checkbox("Parking names", &layers_.startupLabels);
-        ImGui::Checkbox("Edge lights", &layers_.edgeLights);
-        ImGui::SameLine(width * 0.5f);
-        ImGui::Checkbox("Other lines", &layers_.otherLines);
-    }
-
     drawRoutePanel(width);
 
     if (ImGui::CollapsingHeader("View", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -590,6 +574,30 @@ void ViewerApp::drawSidePanel(float width)
         ImGui::TextDisabled("%.2f m/px, %d labels (%d hidden), map %.2f ms", camera_.metresPerPixel,
                             drawStats_.labelsDrawn, drawStats_.labelsHidden, drawMs_);
         ImGui::TextDisabled("Drag: pan  Wheel: zoom  Right-drag: rotate");
+    }
+
+    if (ImGui::CollapsingHeader("Layers", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::Checkbox("Boundary", &layers_.boundary) && autoFit_) {
+            fitPending_ = true; // the fitted area depends on it
+        }
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Pavements", &layers_.pavements);
+        ImGui::Checkbox("Runways", &layers_.runways);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Taxi lines", &layers_.taxiLines);
+        ImGui::Checkbox("Taxi network", &layers_.taxiNetwork);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Taxiway names", &layers_.taxiwayLabels);
+        ImGui::Checkbox("Parking", &layers_.startups);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Parking names", &layers_.startupLabels);
+        ImGui::Checkbox("Edge lights", &layers_.edgeLights);
+        ImGui::SameLine(width * 0.5f);
+        ImGui::Checkbox("Other lines", &layers_.otherLines);
+    }
+    if (options_.usePrefs && layers_ != savedLayers_) {
+        viewer::rememberLayers(layers_); // a few bytes, only when a switch is clicked
+        savedLayers_ = layers_;
     }
 
     ImGui::End();
