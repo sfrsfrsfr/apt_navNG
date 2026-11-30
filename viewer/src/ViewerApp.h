@@ -31,6 +31,7 @@ struct ViewerOptions {
     double                metresPerPixel = 0.0; // 0 = fit airport
     bool                  taxiNetwork = false;
     std::string           route;              // "FROM,TO[,CLASS]": plan once the airport is shown
+    std::string           manualRoute;        // "FROM:TAXIWAYS, DESTINATION[:CLASS]": manual route, likewise
 };
 
 class ViewerApp {
@@ -68,7 +69,8 @@ private:
     void drawRoutePanel(float width);
     bool routePointCombo(const char *id, aptmap::Destination &point);
     void resetRoute();
-    void planRouteOption(); // ViewerOptions::route
+    void planRouteOption(); // ViewerOptions::route / manualRoute
+    void planManualRoute(); // from routeFrom_ along manualText_ (on every edit)
 
     ViewerOptions options_;
 
@@ -105,7 +107,8 @@ private:
     std::vector<aptmap::ParkingGroup> parkingGroups_;
     aptmap::Destination               routeFrom_, routeTo_;
     char                              routeClass_ = 0;   // aircraft size class, 0 = unknown
-    std::optional<aptmap::TaxiRoute>  route_;            // last "Plan route" result (also errors)
+    char                              manualText_[256] = {}; // manual route: taxiways, then destination
+    std::optional<aptmap::TaxiRoute>  route_;            // last "Plan route" / manual route result (also errors)
     int                            hoverParking_ = -1;   // parking position under the mouse this frame
     int                            hoverEdge_ = -1;      // else taxi network segment under the mouse
     aptmap::Vec2                   hoverPoint_{};        // mouse position in the map (px)

@@ -10,6 +10,9 @@
 //     --screenshot FILE   render once the airport is shown, save FILE (.ppm) and exit
 //     --route FROM,TO[,C] plan a taxi route once the airport is shown (runway end or
 //                         parking position names, optional aircraft size class A-F)
+//     --manual FROM:VIA[:C] plan a manual route once the airport is shown: from a
+//                         runway end / parking position along VIA ("E1, N, 08L":
+//                         taxiways, then the destination), optional size class
 //     --mouse X,Y         with --screenshot: the mouse rests at window point X,Y
 //                         (hover labels); the screenshot waits for the hover delay
 
@@ -93,6 +96,10 @@ bool parseArgs(int argc, char **argv, Args &args)
             const char *v = value();
             if (!v) return false;
             args.view.route = v;
+        } else if (a == "--manual") {
+            const char *v = value();
+            if (!v) return false;
+            args.view.manualRoute = v;
         } else if (a == "--mouse") {
             const char *v = value();
             if (!v || std::sscanf(v, "%f,%f", &args.mouseX, &args.mouseY) != 2) return false;
@@ -160,7 +167,7 @@ int main(int argc, char **argv)
     Args args;
     if (!parseArgs(argc, argv, args)) {
         std::cerr << "usage: aptnav-viewer [--root DIR] [--heading DEG] [--mpp M] [--taxi-network]\n"
-                     "                     [--size WxH] [--route FROM,TO[,CLASS]] [--screenshot FILE.ppm [--mouse X,Y]] [ICAO]\n";
+                     "                     [--size WxH] [--route FROM,TO[,CLASS]] [--manual FROM:VIA[:CLASS]] [--screenshot FILE.ppm [--mouse X,Y]] [ICAO]\n";
         return 2;
     }
 

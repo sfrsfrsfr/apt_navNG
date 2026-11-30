@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 #include <cstring>
 #include <span>
 
@@ -296,12 +297,54 @@ void ViewerApp::resetRoute()
         parkingGroups_ = aptmap::groupParkings(geometry_.startups);
     }
     routeFrom_ = routeTo_ = {};
+    manualText_[0] = '\0';
     route_.reset();
+}
+
+void ViewerApp::planManualRoute()
+{
+    const aptmap::ManualRouteSpec spec = aptmap::parseManualRoute(geometry_, manualText_);
+    if (spec.taxiways.empty() && !spec.destination && spec.unknown.empty() && spec.incomplete.empty()) {
+        route_.reset(); // emptied
+        return;
+    }
+    routeTo_ = spec.destination; // the typed one (or none yet)
+    if (!routeFrom_.valid(geometry_)) {
+        route_ = aptmap::TaxiRoute{};
+        route_->error = "Select where the route starts (From).";
+        return;
+    }
+    aptmap::RouteOptions opt;
+    opt.aircraftClass = routeClass_;
+    route_ = aptmap::planManualRoute(*airport_, geometry_, routeFrom_.position(geometry_), spec, opt);
 }
 
 void ViewerApp::planRouteOption()
 {
-    if (options_.route.empty() || !airport_) {
+    if (!airport_) {
+        return;
+    }
+    if (!options_.manualRoute.empty()) {
+        // "581:E1, N, 08L:C"
+        const std::string m = std::exchange(options_.manualRoute, std::string{}); // only for the first airport
+        const std::size_t c1 = m.find(':');
+        const std::size_t c2 = c1 == std::string::npos ? c1 : m.find(':', c1 + 1);
+        if (c1 == std::string::npos) {
+            error_ = "--manual: expected FROM:VIA[:CLASS]";
+            return;
+        }
+        routeFrom_ = aptmap::findDestination(geometry_, m.substr(0, c1));
+        const std::string via = m.substr(c1 + 1, c2 == std::string::npos ? c2 : c2 - c1 - 1);
+        routeClass_ = c2 != std::string::npos && m.size() == c2 + 2 ? m[c2 + 1] : 0;
+        if (!routeFrom_) {
+            error_ = "--manual: unknown runway end or parking position " + m.substr(0, c1);
+            return;
+        }
+        std::snprintf(manualText_, sizeof manualText_, "%s", via.c_str());
+        planManualRoute();
+        return;
+    }
+    if (options_.route.empty()) {
         return;
     }
     // "08L,606,C": runway end or parking position names, optional size class
@@ -399,7 +442,10 @@ void ViewerApp::drawRoutePanel(float width)
     label("From");
     changed |= routePointCombo("##from", routeFrom_);
     label("To");
-    changed |= routePointCombo("##to", routeTo_);
+    if (routePointCombo("##to", routeTo_)) {
+        changed = true;
+        manualText_[0] = '\0'; // destination chosen here instead of typed
+    }
     label("Aircraft");
     static const char *const classes[] = {"size unknown", "A  (wingspan < 15 m)", "B  (< 24 m)", "C  (< 36 m)",
                                           "D  (< 52 m)",  "E  (< 65 m)",          "F  (< 80 m)"};
@@ -409,12 +455,22 @@ void ViewerApp::drawRoutePanel(float width)
         routeClass_ = cls ? static_cast<char>('A' + cls - 1) : 0;
         changed = true;
     }
+    label("Via");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::InputTextWithHint("##manual", "manual: taxiways, then destination", manualText_, sizeof manualText_)) {
+        planManualRoute();
+    }
     if (changed) {
-        route_.reset(); // planned for other end points / size
+        if (manualText_[0]) {
+            planManualRoute(); // from the new start / for the new size
+        } else {
+            route_.reset(); // planned for other end points / size
+        }
     }
     const bool ready = routeFrom_.valid(geometry_) && routeTo_.valid(geometry_) && !(routeFrom_ == routeTo_);
     ImGui::BeginDisabled(!ready);
     if (ImGui::Button("Plan route")) {
+        manualText_[0] = '\0';
         aptmap::RouteOptions opt;
         opt.aircraftClass = routeClass_;
         route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, routeFrom_.position(geometry_), routeTo_, opt);
@@ -423,6 +479,7 @@ void ViewerApp::drawRoutePanel(float width)
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
         routeFrom_ = routeTo_ = {};
+        manualText_[0] = '\0';
         route_.reset();
     }
     if (route_) {
@@ -594,7 +651,10 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
     const auto t0 = std::chrono::steady_clock::now();
     const std::span<const aptmap::Vec2> route =
         route_ && route_->ok ? std::span<const aptmap::Vec2>(route_->points) : std::span<const aptmap::Vec2>();
-    drawStats_ = aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_, std::nullopt, {}, route);
+    const std::span<const aptmap::Vec2> openTaxiway =
+        route_ && route_->ok ? std::span<const aptmap::Vec2>(route_->openTaxiway) : std::span<const aptmap::Vec2>();
+    drawStats_ =
+        aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_, std::nullopt, {}, route, openTaxiway);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     // Smoothed so the number is readable; the first frame of an airport sets it directly
     drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
