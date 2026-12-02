@@ -1,6 +1,6 @@
 # AptNavNG
 
-Airport ground map plugin for X-Plane 12: a modern successor to apt-nav.
+Airport ground map plugin for X-Plane 12: a modern successor to [Airport Navigator](https://forums.x-plane.org/files/file/34155-airport-navigator/).
 
 ## Layout
 
