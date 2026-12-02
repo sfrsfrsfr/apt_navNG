@@ -668,3 +668,96 @@ TEST_CASE("taxi route: a dashed lead-in leads on to the taxiway beyond its last 
         CHECK(std::abs(r.points[k].x - stand.x) < 2.0f);
     }
 }
+
+TEST_CASE("taxi route: a runway is entered in its takeoff direction if possible", "[route]")
+{
+    // Runway 09/27 eastwards from (0, 0). Its west end is met by N, coming from
+    // the north-east (135 degrees off 09), and by S from the west (14 degrees
+    // off). The start is in the north-east; W leads around the end.
+    auto airport = [](bool withSouth) {
+        char text[2048];
+        std::snprintf(text, sizeof text,
+                      "1 0 0 0 XRWY Runway\n"
+                      "1302 datum_lat 0\n1302 datum_lon 0\n"
+                      "100 45 1 0 0.25 0 0 0 09 0 0 0 0 0 0 0 0 27 0 %.9f 0 0 0 0 0 0\n"
+                      "1201 0 0 both 0 End\n"
+                      "1201 0 %.9f both 1 East\n"
+                      "1201 %.9f %.9f both 2 NE\n"
+                      "1201 %.9f %.9f both 3 NW\n"
+                      "1201 %.9f %.9f both 4 SW\n"
+                      "1202 0 1 twoway runway 09/27\n"
+                      "1202 2 0 twoway taxiway_C N\n"
+                      "%s"
+                      "99\n",
+                      2000 * kM, 2000 * kM, 200 * kM, 200 * kM, 200 * kM, -400 * kM, -100 * kM, -400 * kM,
+                      withSouth ? "1202 2 3 twoway taxiway_C W\n1202 3 4 twoway taxiway_C W\n"
+                                  "1202 4 0 twoway taxiway_C S\n"
+                                : "");
+        return std::string(text);
+    };
+    {
+        const Fixture f(airport(true));
+        REQUIRE(f.geo.runways.size() == 1);
+        const auto to = findDestination(f.geo, "09");
+        auto r = planTaxiRouteTo(f.apt, f.geo, f.at(205, 205), to);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"W", "S"});
+        CHECK(r.warnings.empty());
+        CHECK(length(r.points.back() - to.position(f.geo)) < 1.0f);
+
+        // Started in the west: S is the short way anyway
+        r = planTaxiRouteTo(f.apt, f.geo, f.at(-405, -105), to);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"S"});
+
+        // Manual routes: the gap to the runway is filled that way too
+        auto m = planManualRoute(f.apt, f.geo, f.at(205, 205), parseManualRoute(f.geo, "W, 09"));
+        REQUIRE(m.ok);
+        CHECK(m.taxiways == std::vector<std::string>{"W", "S"});
+        m = planManualRoute(f.apt, f.geo, f.at(205, 205), parseManualRoute(f.geo, "W, S, 09")); // S: entry on its only piece
+        REQUIRE(m.ok);
+        CHECK(m.taxiways == std::vector<std::string>{"W", "S"});
+        CHECK(m.warnings.empty());
+        m = planManualRoute(f.apt, f.geo, f.at(205, 205), parseManualRoute(f.geo, "N, 09")); // N leads in only against it
+        REQUIRE(m.ok);
+        CHECK(m.taxiways == std::vector<std::string>{"N"});
+        REQUIRE(m.warnings.size() == 1);
+        CHECK(m.warnings[0].find("RWY 09 against the takeoff direction") != std::string::npos);
+
+        RouteOptions opt;
+        opt.maxRunwayEntryDeg = 180.0; // off: the shortest
+        r = planTaxiRouteTo(f.apt, f.geo, f.at(205, 205), to, opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"N"});
+    }
+    {
+        const Fixture f(airport(false)); // no other way: taken, with a warning
+        const auto r = planTaxiRouteTo(f.apt, f.geo, f.at(205, 205), findDestination(f.geo, "09"));
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"N"});
+        REQUIRE(r.warnings.size() == 1);
+        CHECK(r.warnings[0].find("RWY 09 against the takeoff direction") != std::string::npos);
+    }
+}
+
+TEST_CASE("taxi route: no hop back to the end of a runway met a little past it", "[route]")
+{
+    // Runway 09/27; T joins the centreline at (50, 0), coming from the north-west
+    char text[1024];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XHOP Hop\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "100 45 1 0 0.25 0 0 0 09 0 0 0 0 0 0 0 0 27 0 %.9f 0 0 0 0 0 0\n"
+                  "1201 0 %.9f both 0 Join\n"
+                  "1201 0 %.9f both 1 East\n"
+                  "1201 %.9f %.9f both 2 NW\n"
+                  "1202 0 1 twoway runway 09/27\n"
+                  "1202 2 0 twoway taxiway_C T\n"
+                  "99\n",
+                  2000 * kM, 50 * kM, 2000 * kM, 200 * kM, -150 * kM);
+    const Fixture f(text);
+    const auto r = planTaxiRouteTo(f.apt, f.geo, f.at(-155, 205), findDestination(f.geo, "09"));
+    REQUIRE(r.ok);
+    CHECK(r.warnings.empty());
+    CHECK(length(r.points.back() - f.at(50, 0)) < 1.0f);
+}

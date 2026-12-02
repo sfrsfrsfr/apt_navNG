@@ -840,6 +840,7 @@ public:
         return !bans_.empty() && bans_.count(turnKey(edge[static_cast<std::size_t>(s)], edges_.id(node(s), e, g_))) > 0;
     }
     void ban(std::pair<int, int> turn) { bans_.insert(turnKey(turn.first, turn.second)); }
+    void clearBans() { bans_.clear(); }
     void unban(std::pair<int, int> turn) { bans_.erase(turnKey(turn.first, turn.second)); }
 
     // A loop in the path to `target`: the route reverses its direction (more
@@ -1181,6 +1182,118 @@ std::string joined(const std::vector<std::string> &list)
 
 namespace {
 
+// Entering the destination runway in its takeoff direction: which route pieces
+// may be the final entry, and which may follow it on the runway.
+class RunwayEntry {
+public:
+    RunwayEntry(const MapGeometry &geometry, const Destination &to, const RouteOptions &opt)
+        : minCos_(static_cast<float>(std::cos(opt.maxRunwayEntryDeg * std::numbers::pi / 180.0)))
+    {
+        if (to.kind != Destination::Kind::Runway || !to.valid(geometry) || opt.maxRunwayEntryDeg >= 180.0) {
+            return;
+        }
+        const auto &r = geometry.runways[static_cast<std::size_t>(to.index / 2)];
+        const auto end = static_cast<std::size_t>(to.index % 2);
+        end_ = r.ends[end];
+        const Vec2 d = r.ends[1 - end] - end_;
+        length_ = length(d);
+        if (length_ > 1.0f) {
+            dir_ = d * (1.0f / length_);
+            halfWidth_ = r.widthM * 0.5f;
+            active_ = true;
+        }
+    }
+    bool active() const { return active_; }
+    // On the runway or right next to it
+    bool inside(Vec2 p) const
+    {
+        constexpr float kSideM = 15.0f, kBeforeM = 60.0f;
+        const float along = this->along(p);
+        return along > -kBeforeM && along < length_ && std::abs(across(p)) < halfWidth_ + kSideM;
+    }
+    // a (outside) -> b (inside) may be the final entry
+    bool enters(Vec2 a, Vec2 b) const { return !against(b - a); }
+    // a -> b (both inside) may follow the entry
+    bool continues(Vec2 a, Vec2 b) const { return length(b - a) < 1.0f || !against(b - a); }
+    // A connection from p back to the runway's end point may (the network or
+    // the turn-on line meets the runway a little past it)
+    bool nearEnd(Vec2 p) const { return along(p) < 150.0f; }
+    // On the centreline, next to the end: as good as the end point itself
+    bool linedUp(Vec2 p) const
+    {
+        const float a = along(p);
+        return a > -1.0f && a < 100.0f && std::abs(across(p)) < 2.5f;
+    }
+
+private:
+    Vec2  end_{}, dir_{};
+    float length_ = 0.0f, halfWidth_ = 0.0f;
+    float minCos_;
+    bool  active_ = false;
+
+    float along(Vec2 p) const { return (p.x - end_.x) * dir_.x + (p.y - end_.y) * dir_.y; }
+    float across(Vec2 p) const { return (p.x - end_.x) * dir_.y - (p.y - end_.y) * dir_.x; }
+    bool  against(Vec2 d) const { return d.x * dir_.x + d.y * dir_.y < minCos_ * length(d); }
+};
+
+// How a search treats the destination runway: entered as RunwayEntry allows,
+// crossing it before is fine / not even touched before; or no rule at all.
+enum class EntryRule { CrossingAllowed, NoCrossing, Off };
+
+// Runs `plan(rule)` (sets `target` and `turns`) and rules out loops (turning
+// around over several turns): the sharpest turn of one is banned, then again.
+// A route that keeps its loop does not count as entering the runway the right
+// way: the next rule is tried - unless the loop stays without any rule too (it
+// has nothing to do with the runway then). Returns the rule of the result, none if there
+// is no route.
+template <class Plan>
+std::optional<EntryRule> planWithoutLoops(TurnSearch &states, const int &target, bool &turns, bool entryKnown,
+                                          const Plan &plan)
+{
+    std::optional<EntryRule> loops; // first rule with a route, but a loop in it
+    for (const EntryRule rule : {EntryRule::CrossingAllowed, EntryRule::NoCrossing, EntryRule::Off}) {
+        if (rule != EntryRule::Off && !entryKnown) {
+            continue;
+        }
+        states.clearBans();
+        if (!plan(rule)) {
+            continue;
+        }
+        bool looping = false;
+        for (int round = 0; !turns; ++round) {
+            const auto loop = states.findLoop(target);
+            if (!loop) {
+                break;
+            }
+            if (round == kLoopRounds) {
+                looping = true;
+                break;
+            }
+            states.ban(*loop);
+            if (!plan(rule) || turns) { // no way around it
+                looping = true;
+                if (rule == EntryRule::Off) { // keep the loop
+                    states.unban(*loop);
+                    plan(rule);
+                    turns = true;
+                }
+                break;
+            }
+        }
+        if (looping && rule != EntryRule::Off) {
+            loops = loops ? loops : rule;
+            continue;
+        }
+        if (looping && loops) {
+            states.clearBans();
+            plan(*loops);
+            return loops;
+        }
+        return rule;
+    }
+    return std::nullopt;
+}
+
 // planTaxiRoute; `arrivalHeadingDeg`: heading of a parking position at `to` (see orientArrival)
 TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from, Vec2 to,
                     const RouteOptions &opt, std::optional<double> arrivalHeadingDeg, const Destination &toStand)
@@ -1219,9 +1332,14 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
     // with `limit` taxiways narrower than that class are closed, with
     // `noTurns` turning back on the spot is (an aircraft does not reverse)
     const EdgeIndex edgeIndex(graph);
-    TurnSearch states(graph, edgeIndex, start, 1, opt.maxTurnDeg);
+    // Stage 1: the destination runway is entered for good (RunwayEntry), only
+    // used with `entryRule`
+    const RunwayEntry entry(geometry, toStand, opt);
+    const bool entryKnown = entry.active() && !entry.inside(from);
+    TurnSearch states(graph, edgeIndex, start, 2, opt.maxTurnDeg);
     int target = -1;
-    auto search = [&](char limit, bool noTurns) {
+    auto search = [&](char limit, bool noTurns, EntryRule rule) {
+        const bool entryRule = rule != EntryRule::Off;
         states.reset();
         target = -1;
         using Item = std::pair<double, int>;
@@ -1236,7 +1354,9 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
                 continue;
             }
             const int u = states.node(s);
-            if (u == end) {
+            const int stage = states.stage[static_cast<std::size_t>(s)];
+            const Vec2 here = graph.nodes[static_cast<std::size_t>(u)];
+            if (entryRule ? stage == 1 && (u == end || entry.linedUp(here)) : u == end) {
                 target = s;
                 return true;
             }
@@ -1244,17 +1364,34 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
                 if (limit && e.width && e.width < limit) {
                     continue; // too narrow for the aircraft
                 }
-                const Vec2 piece = graph.nodes[static_cast<std::size_t>(e.to)] - graph.nodes[static_cast<std::size_t>(u)];
+                const Vec2 there = graph.nodes[static_cast<std::size_t>(e.to)];
+                const Vec2 piece = there - here;
                 if (noTurns && (states.reverses(s, piece) || states.banned(s, e))) {
                     continue;
                 }
-                const int t = states.follow(s, e, 0);
-                const double nd = d + e.cost;
-                if (nd < states.dist[static_cast<std::size_t>(t)]) {
-                    states.dist[static_cast<std::size_t>(t)] = nd;
-                    states.prev[static_cast<std::size_t>(t)] = s;
-                    states.via[static_cast<std::size_t>(t)] = &e;
-                    queue.push({nd, t});
+                auto relax = [&](int nextStage, double extra = 0.0) {
+                    const int t = states.follow(s, e, nextStage);
+                    const double nd = d + e.cost + extra;
+                    if (nd < states.dist[static_cast<std::size_t>(t)]) {
+                        states.dist[static_cast<std::size_t>(t)] = nd;
+                        states.prev[static_cast<std::size_t>(t)] = s;
+                        states.via[static_cast<std::size_t>(t)] = &e;
+                        queue.push({nd, t});
+                    }
+                };
+                if (stage == 0) {
+                    if (rule != EntryRule::NoCrossing || !entry.inside(there)) {
+                        relax(0); // elsewhere, or crossing the runway
+                    }
+                    if (entryRule && !entry.inside(here) && entry.inside(there) && entry.enters(here, there)) {
+                        relax(1);
+                    }
+                } else if (entry.inside(there)) {
+                    if (entry.continues(here, there)) {
+                        relax(1);
+                    } else if (e.to == end && entry.nearEnd(here)) {
+                        relax(1, opt.arrivalAgainstHeadingCostM); // rather onto the centreline, if there is a way
+                    }
                 }
             }
         }
@@ -1264,41 +1401,35 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
     route.sizeChecked = true;
     bool turns = false;
     // Without turning back (first the aircraft's size, then any); then with
-    auto plan = [&] {
+    auto plan = [&](EntryRule rule) {
         turns = false;
         route.sizeChecked = true;
-        if (search(limit, true)) {
+        if (search(limit, true, rule)) {
             return true;
         }
-        if ((turns = search(limit, false))) {
+        if (rule != EntryRule::Off) {
+            return false;
+        }
+        if ((turns = search(limit, false, rule))) {
             return true;
         }
         if (!limit) {
             return false;
         }
         route.sizeChecked = false; // only possible over taxiways too narrow for the aircraft
-        return search(0, true) || (turns = search(0, false));
+        return search(0, true, rule) || (turns = search(0, false, rule));
     };
-    if (!plan()) {
+    const auto planned = planWithoutLoops(states, target, turns, entryKnown, plan);
+    if (!planned) {
         route.error = "No connection along the taxiways to the destination.";
         return route;
     }
-    // Loops (turning around over several turns): rule out the sharpest turn, again
-    for (int round = 0; round < kLoopRounds && !turns; ++round) {
-        const auto loop = states.findLoop(target);
-        if (!loop) {
-            break;
-        }
-        states.ban(*loop);
-        if (!plan() || turns) { // no way around it: keep the loop
-            states.unban(*loop);
-            plan();
-            turns = true;
-            break;
-        }
-    }
+    const bool wrongEntry = entryKnown && *planned == EntryRule::Off;
     if (turns) {
         route.warnings.push_back("The route turns back on the spot (no other way found).");
+    }
+    if (wrongEntry) {
+        route.warnings.push_back("Enters " + toStand.name(geometry) + " against the takeoff direction (no other way found).");
     }
     if (route.source == TaxiRoute::Source::Lines) {
         route.sizeChecked = opt.aircraftClass == 0; // the lines carry no width classes
@@ -1450,9 +1581,10 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
     // the way to the next one begin, so a taxiway is not "used" at the very
     // node it was joined - one-way edges against the way entered give no
     // route along it). 3L: to the destination. Joining is a free step at a
-    // node where the taxiway leaves.
+    // node where the taxiway leaves. 3L + 1: the destination runway is entered
+    // for good (RunwayEntry), only used with `entryRule`.
     const int L = static_cast<int>(spec.taxiways.size());
-    const int P = 3 * L + 1;
+    const int P = 3 * L + 2;
     std::vector<std::vector<char>> matches(static_cast<std::size_t>(L), std::vector<char>(graph.names.size(), 0));
     for (int k = 0; k < L; ++k) {
         for (std::size_t n = 0; n < graph.names.size(); ++n) {
@@ -1482,7 +1614,7 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
         if (e.name < 0) {
             return e.cost;
         }
-        if (stage == 3 * L) { // to the destination: along the last taxiway, others cost more
+        if (stage >= 3 * L) { // to the destination: along the last taxiway, others cost more
             return matches[static_cast<std::size_t>(L - 1)][static_cast<std::size_t>(e.name)] ? e.cost
                                                                                               : e.cost * opt.offListCostFactor;
         }
@@ -1497,8 +1629,11 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
     // excluded (first try; allowed only if there is no other way)
     const EdgeIndex edgeIndex(graph);
     TurnSearch states(graph, edgeIndex, start, P, opt.maxTurnDeg);
+    const RunwayEntry entry(geometry, hasDest ? spec.destination : Destination{}, opt);
+    const bool entryKnown = entry.active() && !entry.inside(from);
     int target = -1, maxStage = 0;
-    auto search = [&](bool noTurns) {
+    auto search = [&](bool noTurns, EntryRule rule) {
+        const bool entryRule = rule != EntryRule::Off;
         states.reset();
         target = -1;
         maxStage = 0;
@@ -1524,7 +1659,12 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
             const int stage = states.stage[static_cast<std::size_t>(s)];
             const int u = states.node(s);
             maxStage = std::max(maxStage, stage);
-            if (hasDest ? (u == end && stage == 3 * L) : stage == 3 * L - 2) {
+            const Vec2 here = graph.nodes[static_cast<std::size_t>(u)];
+            const bool entered = stage == 3 * L + 1;
+            const bool there = !hasDest     ? stage == 3 * L - 2
+                               : entryRule ? entered && (u == end || entry.linedUp(here))
+                                           : u == end && stage == 3 * L;
+            if (there) {
                 target = s;
                 return true;
             }
@@ -1534,40 +1674,42 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
                 relax(s, states.withStage(s, stage + 1), d, nullptr);
             }
             for (const Edge &e : graph.adj[static_cast<std::size_t>(u)]) {
-                const Vec2 piece = graph.nodes[static_cast<std::size_t>(e.to)] - graph.nodes[static_cast<std::size_t>(u)];
+                const Vec2 to = graph.nodes[static_cast<std::size_t>(e.to)];
+                const Vec2 piece = to - here;
                 if (noTurns && (states.reverses(s, piece) || states.banned(s, e))) {
                     continue;
                 }
                 int next;
                 const double c = cost(e, stage, next);
-                if (c < kClosed) {
-                    relax(s, states.follow(s, e, next), d + c, &e);
+                if (c >= kClosed) {
+                    continue;
+                }
+                if (!entered) {
+                    if (rule != EntryRule::NoCrossing || !entry.inside(to)) {
+                        relax(s, states.follow(s, e, next), d + c, &e);
+                    }
+                    // Final entry: on the last taxiway or after it
+                    if (entryRule && next >= 3 * L - 1 && !entry.inside(here) && entry.inside(to) && entry.enters(here, to)) {
+                        relax(s, states.follow(s, e, 3 * L + 1), d + c, &e);
+                    }
+                } else if (entry.inside(to)) {
+                    if (entry.continues(here, to)) {
+                        relax(s, states.follow(s, e, next), d + c, &e);
+                    } else if (e.to == end && entry.nearEnd(here)) {
+                        relax(s, states.follow(s, e, next), d + c + opt.arrivalAgainstHeadingCostM, &e);
+                    }
                 }
             }
         }
         return false;
     };
     bool turns = false;
-    auto plan = [&] {
+    auto plan = [&](EntryRule rule) {
         turns = false;
-        return search(true) || (turns = search(false));
+        return search(true, rule) || (rule == EntryRule::Off && (turns = search(false, rule)));
     };
-    if (plan()) {
-        // Loops (turning around over several turns): rule out the sharpest turn, again
-        for (int round = 0; round < kLoopRounds && !turns; ++round) {
-            const auto loop = states.findLoop(target);
-            if (!loop) {
-                break;
-            }
-            states.ban(*loop);
-            if (!plan() || turns) { // no way around it: keep the loop
-                states.unban(*loop);
-                plan();
-                turns = true;
-                break;
-            }
-        }
-    }
+    const auto planned = planWithoutLoops(states, target, turns, entryKnown, plan);
+    const bool wrongEntry = entryKnown && planned == EntryRule::Off;
     if (target < 0) {
         const auto name = [&](int k) { return spec.taxiways[static_cast<std::size_t>(k)]; }; // 0-based
         const int k = maxStage / 3;
@@ -1597,6 +1739,10 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
     addStandsPassedWarning(geometry, avoid, opt, route);
     if (turns) {
         route.warnings.push_back("The route turns back on the spot (no other way found).");
+    }
+    if (wrongEntry) {
+        route.warnings.push_back("Enters " + spec.destination.name(geometry) +
+                                 " against the takeoff direction (no other way found).");
     }
 
     // Taxiways taken that were not entered

@@ -101,6 +101,11 @@ struct RouteOptions {
     // pieces: joins, split stubs); sharper ones - turning back on the spot or
     // looping around - only if there is no other way (then warned about).
     double maxTurnDeg = 120.0;
+    // Runway destinations: the runway is finally entered at most this far off
+    // its takeoff direction and not taxied against it (crossing it on the way
+    // is fine). Other routes only if there is no such one (then warned about).
+    // 180 = off.
+    double maxRunwayEntryDeg = 110.0;
     // Manual routes: other taxiways than those entered (before the first,
     // between two that do not meet, after the last) count this many times
     // their length, so entered ones that meet are joined directly.
