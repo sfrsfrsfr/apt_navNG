@@ -2,6 +2,10 @@
 
 Airport ground map plugin for X-Plane 12: a modern successor to [Airport Navigator](https://forums.x-plane.org/files/file/34155-airport-navigator/).
 
+![preview1](2026-12-02_19-14.png)
+![preview2](2026-12-02_19-15.png)
+
+
 ## Layout
 
 | Folder       | Contents                                                                  |
@@ -125,7 +129,7 @@ the settings window.
   80 % of the screen). It keeps the normal window's place on screen (edge,
   centre) and is not saved: X-Plane starts with the normal map. The toggle also
   opens a hidden map.
-- **Map window**: rounded corners (12 px; the map is clipped to them with a
+- **Map window**: rounded corners (6 px; the map is clipped to them with a
   stencil mask).
 - **Settings** (global, saved to `Output/preferences/AptNavNG.ini`): auto show
   after landing (and its map size), window size, enlarged size max, snap margin, background transparency, surface & label transparency
