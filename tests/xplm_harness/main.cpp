@@ -939,6 +939,30 @@ int main(int argc, char **argv)
         const auto before = readPixels(win, w, h);
         press("aptnavng/taxi_route");
         expect(tw.visible, "taxi_route opens the Taxi Route window");
+        {
+            const auto *m = mapWindow();
+            const auto enlarged = [] { return g_menuItems[1].checked != 0; };
+            expect(enlarged() && m->visible, "taxi_route shows the enlarged map");
+            tw.visible = false; // X-Plane's close box
+            runLoops();
+            expect(!enlarged() && m->visible, "closing the Taxi Route window (close box): normal map");
+            press("aptnavng/toggle_map");
+            press("aptnavng/taxi_route");
+            expect(enlarged() && m->visible, "taxi_route with a hidden map shows the enlarged map");
+            press("aptnavng/taxi_route");
+            expect(!enlarged() && m->visible, "then closing it: normal map");
+            press("aptnavng/toggle_size");
+            press("aptnavng/taxi_route");
+            press("aptnavng/taxi_route");
+            expect(enlarged(), "a map enlarged before the Taxi Route window opened stays enlarged");
+            press("aptnavng/toggle_size");
+            press("aptnavng/taxi_route");
+            press("aptnavng/toggle_map");
+            press("aptnavng/taxi_route");
+            expect(!enlarged() && !m->visible, "a map hidden meanwhile stays hidden");
+            press("aptnavng/toggle_map");
+            press("aptnavng/taxi_route"); // open for the tests below
+        }
         drawFrame(win);
         drawFrame(win);
         screenshot(win, g_work + "/4_taxi_route.ppm");

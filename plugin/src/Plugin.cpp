@@ -179,7 +179,10 @@ Plugin::Plugin()
     toggleMapCmd_ = add("toggle_map", "AptNavNG: show/hide the airport map",
                         onBegin([this] { setMapVisible(!map_->isVisible()); }));
     const XPLMCommandRef sizeCmd = add("toggle_size", "AptNavNG: toggle normal/enlarged airport map",
-                                       onBegin([this] { setEnlarged(!enlarged_); }));
+                                       onBegin([this] {
+                                           enlargedForRoute_ = false; // the user's choice: keep it
+                                           setEnlarged(!enlarged_);
+                                       }));
     const XPLMCommandRef taxiRouteCmd =
         add("taxi_route", "AptNavNG: open/close the taxi route window", onBegin([this] { toggleTaxiRoute(); }));
     const XPLMCommandRef settingsCmd =
@@ -234,6 +237,17 @@ Plugin::Plugin()
     loop.callbackFunc = flightLoopCb;
     loop.refcon = this;
     loop_ = XPLMCreateFlightLoop(&loop);
+
+    // X-Plane does not report a click on a window's close box
+    loop.callbackFunc = [](float, float, int, void *ref) {
+        auto *self = static_cast<Plugin *>(ref);
+        if (self->taxiRouteWindow_->isVisible()) {
+            return -1.0f;
+        }
+        self->taxiRouteClosed();
+        return 0.0f;
+    };
+    taxiRouteLoop_ = XPLMCreateFlightLoop(&loop);
 }
 
 Plugin::~Plugin()
@@ -244,6 +258,9 @@ Plugin::~Plugin()
     }
     if (loop_) {
         XPLMDestroyFlightLoop(loop_);
+    }
+    if (taxiRouteLoop_) {
+        XPLMDestroyFlightLoop(taxiRouteLoop_);
     }
     saveSettingsNow();
     if (menu_) {
@@ -269,6 +286,7 @@ void Plugin::disable()
     setMapVisible(false);
     settingsWindow_->setVisible(false);
     taxiRouteWindow_->setVisible(false);
+    taxiRouteClosed();
     updateMenu();
     saveSettingsNow();
 }
@@ -383,6 +401,9 @@ void Plugin::updateAirport(const AircraftState &aircraft)
         autoShowPending_ = false;
         if (settings_.autoShow && !map_->isVisible()) {
             log::write("landed at " + airportIdent_ + ": showing the map");
+            if (settings_.autoShowSize != AutoShowSize::LastUsed) {
+                enlargedForRoute_ = false; // the size is set explicitly
+            }
             enlarged_ = autoShowEnlarged(settings_.autoShowSize, enlarged_);
             setMapVisible(true);
         }
@@ -506,7 +527,33 @@ void Plugin::showRoute(const aptmap::TaxiRoute &route, const std::string &to, co
 
 void Plugin::toggleTaxiRoute()
 {
-    taxiRouteWindow_->setVisible(!taxiRouteWindow_->isVisible());
+    if (taxiRouteWindow_->isVisible()) {
+        taxiRouteWindow_->setVisible(false);
+        taxiRouteClosed();
+        return;
+    }
+    taxiRouteClosed(); // closed by its close box earlier in this frame
+    // Destinations are chosen on the enlarged map; one the user enlarged before stays so
+    enlargedForRoute_ = !enlarged_ || !map_->isVisible();
+    setEnlarged(true);
+    taxiRouteWindow_->setVisible(true); // in front of the map
+    taxiRouteOpen_ = true;
+    XPLMScheduleFlightLoop(taxiRouteLoop_, -1.0f, 1);
+}
+
+void Plugin::taxiRouteClosed()
+{
+    if (!taxiRouteOpen_) {
+        return;
+    }
+    taxiRouteOpen_ = false;
+    XPLMScheduleFlightLoop(taxiRouteLoop_, 0.0f, 1);
+    if (enlargedForRoute_) {
+        enlargedForRoute_ = false;
+        enlarged_ = false; // a map hidden meanwhile stays hidden
+        applyWindowGeometry();
+        updateMenu();
+    }
 }
 
 void Plugin::toggleSettings()

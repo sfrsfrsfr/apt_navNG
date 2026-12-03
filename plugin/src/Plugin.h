@@ -54,6 +54,7 @@ private:
     void setEnlarged(bool enlarged);
     void toggleSettings();
     void toggleTaxiRoute();
+    void taxiRouteClosed();       // also by the window's close box (taxiRouteLoop_)
     aptmap::TaxiRoute planRoute(Destination destination);
     aptmap::TaxiRoute planManualRoute(const aptmap::ManualRouteSpec &spec);
     std::optional<aptmap::Vec2> routeStart(aptmap::TaxiRoute &route, aptmap::RouteOptions &options);
@@ -101,8 +102,11 @@ private:
     int                                   menuShowMap_ = -1;
     int                                   menuEnlarge_ = -1;
     bool                                  enlarged_ = false; // not saved: starts normal
+    bool                                  taxiRouteOpen_ = false;
+    bool                                  enlargedForRoute_ = false; // back to normal when the taxi route window closes
 
     XPLMFlightLoopID loop_ = nullptr;
+    XPLMFlightLoopID taxiRouteLoop_ = nullptr; // every frame while the taxi route window is open
     XPLMDataRef      latRef_ = nullptr, lonRef_ = nullptr, headingRef_ = nullptr, onGroundRef_ = nullptr;
     XPLMDataRef      wingSpanRef_ = nullptr; // float[64] TCAS wake data, slot 0 = user aircraft
 };

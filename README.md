@@ -95,7 +95,9 @@ the settings window.
   when it closed; normal after an X-Plane start, the enlarged state is not saved).
 - **Plugins menu → AptNavNG**: *Show airport map* (checked while the map is
   shown), *Enlarged map* (checked while enlarged), *Taxi Route*, *Settings...*
-- **Taxi Route window**: destinations in groups: *Runway* first (each runway
+- **Taxi Route window**: opening it shows the enlarged map (also when the map
+  is hidden); closing it returns to the normal map, unless the map was already
+  enlarged or its size was toggled meanwhile. Destinations in groups: *Runway* first (each runway
   end, e.g. 08L, with length and width; the target is its threshold), then the
   parking positions by operation type (GA, Airline, Cargo, Mil, then those
   without one), in natural name order (A2 before A10), with size class and
