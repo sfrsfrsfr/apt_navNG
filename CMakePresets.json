@@ -35,12 +35,25 @@
         "APTNAV_BUILD_PLUGIN": "OFF",
         "APTNAV_BUILD_VIEWER": "OFF"
       }
+    },
+    {
+      "name": "windows",
+      "displayName": "Windows plugin + viewer (MinGW-w64 cross build)",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/cmake/mingw-w64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "APTNAV_BUILD_VIEWER": "ON",
+        "APTNAV_BUILD_TOOLS": "OFF",
+        "APTNAV_BUILD_TESTS": "OFF"
+      }
     }
   ],
   "buildPresets": [
     { "name": "debug",    "configurePreset": "debug" },
     { "name": "release",  "configurePreset": "release" },
-    { "name": "lib-only", "configurePreset": "lib-only" }
+    { "name": "lib-only", "configurePreset": "lib-only" },
+    { "name": "windows",  "configurePreset": "windows" }
   ],
   "testPresets": [
     {

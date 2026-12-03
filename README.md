@@ -50,6 +50,17 @@ The plugin is written to `build/<preset>/AptNavNG/lin_x64/AptNavNG.xpl`
 cmake --install build/debug --prefix "$HOME/X-Plane 12/Resources/plugins"
 ```
 
+Cross-compiling plugin and viewer for Windows on Linux (MinGW-w64, posix threads;
+Debian/Ubuntu: `g++-mingw-w64-x86-64-posix`):
+
+```bash
+cmake --preset windows
+cmake --build --preset windows
+```
+
+Results: `build/windows/AptNavNG/win_x64/AptNavNG.xpl` and
+`build/windows/viewer/aptnav-viewer.exe` (no extra DLLs needed).
+
 ## Plugin
 
 A borderless map window that shows the airport the user aircraft is at. It
