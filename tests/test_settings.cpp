@@ -28,6 +28,7 @@ TEST_CASE("settings: write/read round trip", "[settings]")
     s.windowLeft = 7;
     s.windowTop = 1200;
     s.snapMargin = 0;
+    s.snapPosition = static_cast<int>(SnapPosition::BottomRight);
     s.enlargeMaxPercent = 65;
     s.keepAspectRatio = false;
     s.autoShow = false;
@@ -103,7 +104,7 @@ TEST_CASE("settings: auto show size", "[settings]")
 TEST_CASE("settings: values are clamped", "[settings]")
 {
     std::istringstream in("window_width = 5\nwindow_height = 99999\nbackground_opacity = 3\n"
-                          "surface_opacity = -1\nsnap_margin = -5\nfollow_metres_per_pixel = 1000\n"
+                          "surface_opacity = -1\nsnap_margin = -5\nsnap_position = 9\nfollow_metres_per_pixel = 1000\n"
                           "enlarge_max_screen = 5\n");
     const Settings s = readSettings(in);
     CHECK(s.windowWidth == 200);
@@ -111,6 +112,7 @@ TEST_CASE("settings: values are clamped", "[settings]")
     CHECK(s.backgroundOpacity == Approx(1.0f));
     CHECK(s.surfaceOpacity == Approx(0.0f));
     CHECK(s.snapMargin == 0);
+    CHECK(s.snapPosition == -1);
     CHECK(s.followMetresPerPixel == Approx(20.0f));
     CHECK(s.enlargeMaxPercent == 30);
 }

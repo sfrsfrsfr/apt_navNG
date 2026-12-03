@@ -27,6 +27,7 @@ struct Settings {
     int windowLeft = 40;   // offset of the window's top-left corner from the screen's top-left
     int windowTop = 80;
     int snapMargin = 20;   // distance to the screen edge for snap commands
+    int snapPosition = -1; // last snap (SnapPosition; a changed margin applies to it), -1 = never snapped
     int enlargeMaxPercent = 80; // enlarged map window (toggle_size): at most this share of the screen
     bool keepAspectRatio = true; // width/height edits keep the current ratio
     bool autoShow = true;        // show the map when the aircraft lands at an airport

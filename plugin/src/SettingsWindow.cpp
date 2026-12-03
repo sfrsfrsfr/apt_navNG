@@ -87,7 +87,7 @@ void SettingsWindow::buildUi()
             ImGui::EndTable();
         }
         label("Snap margin");
-        changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px");
+        changed |= ImGui::DragInt("##margin", &s.snapMargin, 1.0f, 0, 500, "%d px", ImGuiSliderFlags_AlwaysClamp);
         // Window size. With "keep aspect ratio" one side follows the other; the
         // ratio is captured when the lock is switched on (or the window opens).
         if (!s.keepAspectRatio || lockedRatio_ <= 0.0) {
@@ -174,6 +174,7 @@ void SettingsWindow::buildUi()
             Settings reset = defaults;
             reset.windowLeft = s.windowLeft;
             reset.windowTop = s.windowTop;
+            reset.snapPosition = s.snapPosition;
             s = reset;
             lockedRatio_ = 0.0; // ratio of the default size
             changed = true;

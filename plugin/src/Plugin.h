@@ -59,6 +59,7 @@ private:
     std::optional<aptmap::Vec2> routeStart(aptmap::TaxiRoute &route, aptmap::RouteOptions &options);
     void showRoute(const aptmap::TaxiRoute &route, const std::string &to, const aptmap::RouteOptions &options);
     void snapWindow(SnapPosition where);
+    void restoreSnapPosition();   // recognises a snapped window in settings that do not say so
     void applyWindowGeometry();   // settings (+ enlarged state) -> X-Plane window, clamped to the screen
     void settingsChanged();
     void saveSettingsNow();
@@ -69,6 +70,7 @@ private:
     Settings              settings_;
     bool                  settingsDirty_ = false;
     float                 dirtySince_ = 0.0f;
+    int                   appliedSnapMargin_ = 0; // the window is re-snapped when the setting differs
 
     // Airport index, built in the background
     aptdat::AirportIndex  index_;     // written by indexer_ before indexReady_ = true

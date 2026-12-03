@@ -888,6 +888,40 @@ int main(int argc, char **argv)
                "settings keeps its width and its top edge (unless moved up to stay on screen) while growing");
         expect(h1 <= kScreenH - 80 && sw.b >= 40, "settings stays on screen");
         screenshot(win, g_work + "/2b_settings_open.ppm");
+        {
+            // Dragging "Snap margin" moves the snapped window at once (normal and enlarged).
+            // Rows from the "Map window" header: 3 rows of snap buttons, then the margin
+            const auto *m = mapWindow();
+            const int marginY = 162 + 24 * 4 + 6;
+            auto dragMargin = [&](int x) { // another x each time: no double-click
+                g_mouseX = sw.l + x;
+                g_mouseY = sw.t - marginY;
+                drawFrame(win);
+                sw.p.handleMouseClickFunc(&sw, g_mouseX, g_mouseY, xplm_MouseDown, sw.p.refcon);
+                drawFrame(win);
+                g_mouseX += 40;
+                sw.p.handleMouseClickFunc(&sw, g_mouseX, g_mouseY, xplm_MouseDrag, sw.p.refcon);
+                drawFrame(win);
+                drawFrame(win);
+                const int l = m->l, t = m->t; // still dragging
+                sw.p.handleMouseClickFunc(&sw, g_mouseX, g_mouseY, xplm_MouseUp, sw.p.refcon);
+                drawFrame(win);
+                g_mouseX = g_mouseY = -10000;
+                drawFrame(win);
+                return std::pair(l, t);
+            };
+            const int mw = m->r - m->l;
+            const auto [l1, t1] = dragMargin(250);
+            expect(l1 > 20 && kScreenH - t1 == l1 && m->l == l1 && m->r - m->l == mw,
+                   "snap margin change moves the top-left window at once (margin " + std::to_string(l1) + ")");
+            press("aptnavng/snap_bottom_right");
+            expect(m->b == l1 && kScreenW - m->r == l1, "snap uses the changed margin");
+            press("aptnavng/toggle_size");
+            dragMargin(300);
+            expect(m->b > l1 && kScreenW - m->r == m->b, "snap margin change moves the enlarged window too");
+            press("aptnavng/toggle_size");
+            press("aptnavng/snap_top_left");
+        }
         clickWindow(win, sw, 60, 162); // closing "Map window" shrinks it again
         drawFrame(win);
         expect(sw.t - sw.b < h1 && sw.t == top1, "settings shrinks from the bottom when a section closes");

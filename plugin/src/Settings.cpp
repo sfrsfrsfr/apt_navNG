@@ -87,6 +87,7 @@ void forEachInt(Settings &s, Fn &&fn)
     fn("window_left", s.windowLeft);
     fn("window_top", s.windowTop);
     fn("snap_margin", s.snapMargin);
+    fn("snap_position", s.snapPosition);
     fn("enlarge_max_screen", s.enlargeMaxPercent);
 }
 
@@ -107,6 +108,9 @@ void Settings::clamp()
     windowLeft = std::clamp(windowLeft, -20000, 20000);
     windowTop = std::clamp(windowTop, -20000, 20000);
     snapMargin = std::clamp(snapMargin, 0, 500);
+    if (snapPosition < 0 || snapPosition > static_cast<int>(SnapPosition::BottomRight)) {
+        snapPosition = -1;
+    }
     backgroundOpacity = std::clamp(backgroundOpacity, 0.0f, 1.0f);
     enlargeMaxPercent = std::clamp(enlargeMaxPercent, 30, 100);
     surfaceOpacity = std::clamp(surfaceOpacity, 0.0f, 1.0f);

@@ -64,6 +64,24 @@ int enlargedOffset(int offset, int size, int bigSize, int screen, int margin)
     return std::clamp(o, 0, std::max(0, screen - bigSize));
 }
 
+// Window offset (from the screen's top-left) at a snap position. The margin
+// applies at screen edges only; middle positions are centred.
+struct WindowOffset {
+    int  left = 0, top = 0;
+    bool operator==(const WindowOffset &) const = default;
+};
+
+WindowOffset snapOffset(const Settings &s, int position)
+{
+    const ScreenBounds sb = screenBounds();
+    const int sw = sb.right - sb.left, sh = sb.top - sb.bottom;
+    const int w = s.windowWidth, h = s.windowHeight, m = s.snapMargin;
+    // 3x3 grid: column 0/1/2 = left/middle/right, row 0/1/2 = top/middle/bottom.
+    const int lefts[] = {m, (sw - w) / 2, sw - w - m};
+    const int tops[] = {m, (sh - h) / 2, sh - h - m};
+    return {lefts[position % 3], tops[position / 3]};
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -107,6 +125,7 @@ Plugin::Plugin()
             applyWindowGeometry(); // size follows the new scale
         }
     });
+    restoreSnapPosition();
     applyWindowGeometry();
 
     const ScreenBounds sb = screenBounds();
@@ -536,19 +555,23 @@ void Plugin::applyWindowGeometry()
 
 void Plugin::snapWindow(SnapPosition where)
 {
-    const ScreenBounds sb = screenBounds();
-    const int sw = sb.right - sb.left, sh = sb.top - sb.bottom;
-    const int w = settings_.windowWidth, h = settings_.windowHeight, m = settings_.snapMargin;
-    // 3x3 grid: column 0/1/2 = left/middle/right, row 0/1/2 = top/middle/bottom.
-    // The margin applies at screen edges only; middle positions are centred.
-    const auto index = static_cast<int>(where);
-    const int col = index % 3, row = index / 3;
-    const int lefts[] = {m, (sw - w) / 2, sw - w - m};
-    const int tops[] = {m, (sh - h) / 2, sh - h - m};
-    settings_.windowLeft = lefts[col];
-    settings_.windowTop = tops[row];
-    applyWindowGeometry();
+    settings_.snapPosition = static_cast<int>(where);
+    const WindowOffset o = snapOffset(settings_, settings_.snapPosition);
+    settings_.windowLeft = o.left;
+    settings_.windowTop = o.top;
+    appliedSnapMargin_ = settings_.snapMargin;
     settingsChanged();
+}
+
+void Plugin::restoreSnapPosition()
+{
+    appliedSnapMargin_ = settings_.snapMargin;
+    const WindowOffset current{settings_.windowLeft, settings_.windowTop};
+    for (int i = 0; settings_.snapPosition < 0 && i < 9; ++i) {
+        if (snapOffset(settings_, i) == current) {
+            settings_.snapPosition = i; // saved by a version without snap_position
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -557,7 +580,15 @@ void Plugin::snapWindow(SnapPosition where)
 
 void Plugin::settingsChanged()
 {
-    applyWindowGeometry(); // size may have changed
+    if (settings_.snapMargin != appliedSnapMargin_) {
+        appliedSnapMargin_ = settings_.snapMargin;
+        if (settings_.snapPosition >= 0) {
+            const WindowOffset o = snapOffset(settings_, settings_.snapPosition);
+            settings_.windowLeft = o.left;
+            settings_.windowTop = o.top;
+        }
+    }
+    applyWindowGeometry(); // size or position may have changed
     if (!settingsDirty_) {
         settingsDirty_ = true;
     }
