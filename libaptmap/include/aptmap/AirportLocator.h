@@ -28,7 +28,7 @@ AirportArea computeArea(const aptdat::Airport &airport);
 // (namespace scope: GCC rejects a nested struct with member initialisers as a default argument)
 struct AirportLocatorConfig {
     double searchRadiusM = 15000.0;  // candidates: airport reference within this radius
-    double maxDistanceM = 1852.0;    // outside every area: nearest area within this distance
+    double maxDistanceM = 926.0;    // outside every area: nearest area within this distance
     int    maxLoadsPerUpdate = 2;    // bounds the work per update() call
 };
 
