@@ -301,8 +301,70 @@ void ViewerApp::resetRoute()
         parkingGroups_ = aptmap::groupParkings(geometry_.startups);
     }
     routeFrom_ = routeTo_ = {};
+    freeStart_ = pickingStart_ = pickPressed_ = false;
+    freeStartHeading_.reset();
     manualText_[0] = '\0';
     route_.reset();
+}
+
+aptmap::RouteOptions ViewerApp::routeOptions() const
+{
+    aptmap::RouteOptions opt;
+    opt.aircraftClass = routeClass_;
+    if (freeStart_) {
+        opt.startHeadingDeg = freeStartHeading_; // the route leaves ahead of the aircraft
+    }
+    return opt;
+}
+
+void ViewerApp::startChanged()
+{
+    if (manualText_[0]) {
+        planManualRoute(); // from the new start / for the new size
+    } else {
+        route_.reset(); // planned for other end points / size
+    }
+}
+
+bool ViewerApp::applyStartOption()
+{
+    double lat = 0.0, lon = 0.0, heading = 0.0;
+    const int n = std::sscanf(options_.start.c_str(), "%lf,%lf,%lf", &lat, &lon, &heading);
+    if (n < 2) {
+        return false;
+    }
+    freeStart_ = true;
+    freeStartPos_ = geometry_.projection.toLocal({lat, lon});
+    freeStartHeading_ = n == 3 ? std::optional<double>(std::fmod(heading + 360.0, 360.0)) : std::nullopt;
+    return true;
+}
+
+void ViewerApp::pickStart(aptmap::Vec2 mouse, aptmap::Vec2 viewportSize, bool inside)
+{
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+        pickingStart_ = pickPressed_ = false;
+        return;
+    }
+    if (!pickPressed_) {
+        if (inside && !ImGui::GetIO().WantCaptureMouse && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            pickPressed_ = true;
+            pickPress_ = mouse;
+            freeStart_ = true;
+            routeFrom_ = {};
+            freeStartPos_ = camera_.toLocal(mouse, viewportSize);
+            freeStartHeading_.reset(); // a click without dragging: heading unknown
+        }
+        return;
+    }
+    // Dragging away from the position sets the heading (towards the mouse)
+    if (length(mouse - pickPress_) >= 8.0f) {
+        const aptmap::Vec2 d = camera_.toLocal(mouse, viewportSize) - freeStartPos_;
+        freeStartHeading_ = std::fmod(std::atan2(d.x, d.y) * 180.0 / 3.14159265358979323846 + 360.0, 360.0);
+    }
+    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        pickPressed_ = pickingStart_ = false;
+        startChanged();
+    }
 }
 
 void ViewerApp::planManualRoute()
@@ -313,14 +375,12 @@ void ViewerApp::planManualRoute()
         return;
     }
     routeTo_ = spec.destination; // the typed one (or none yet)
-    if (!routeFrom_.valid(geometry_)) {
+    if (!hasStart()) {
         route_ = aptmap::TaxiRoute{};
         route_->error = "Select where the route starts (From).";
         return;
     }
-    aptmap::RouteOptions opt;
-    opt.aircraftClass = routeClass_;
-    route_ = aptmap::planManualRoute(*airport_, geometry_, routeFrom_.position(geometry_), spec, opt);
+    route_ = aptmap::planManualRoute(*airport_, geometry_, startPoint(), spec, routeOptions());
 }
 
 void ViewerApp::planRouteOption()
@@ -328,6 +388,22 @@ void ViewerApp::planRouteOption()
     if (!airport_) {
         return;
     }
+    if (!options_.start.empty()) {
+        if (!applyStartOption()) {
+            error_ = "--start: expected LAT,LON[,HEADING]";
+        }
+        options_.start.clear(); // only for the first airport
+    }
+    // FROM "start": the --start position
+    auto fromStart = [&](const std::string &name) {
+        if (name != "start") {
+            return false;
+        }
+        if (!freeStart_) {
+            error_ = "FROM start: no --start given";
+        }
+        return true;
+    };
     if (!options_.manualRoute.empty()) {
         // "581:E1, N, 08L:C"
         const std::string m = std::exchange(options_.manualRoute, std::string{}); // only for the first airport
@@ -337,10 +413,16 @@ void ViewerApp::planRouteOption()
             error_ = "--manual: expected FROM:VIA[:CLASS]";
             return;
         }
-        routeFrom_ = aptmap::findDestination(geometry_, m.substr(0, c1));
+        const bool free = fromStart(m.substr(0, c1));
+        if (free && !freeStart_) {
+            return;
+        }
+        if (!free) {
+            routeFrom_ = aptmap::findDestination(geometry_, m.substr(0, c1));
+        }
         const std::string via = m.substr(c1 + 1, c2 == std::string::npos ? c2 : c2 - c1 - 1);
         routeClass_ = c2 != std::string::npos && m.size() == c2 + 2 ? m[c2 + 1] : 0;
-        if (!routeFrom_) {
+        if (!free && !routeFrom_) {
             error_ = "--manual: unknown runway end or parking position " + m.substr(0, c1);
             return;
         }
@@ -376,30 +458,52 @@ void ViewerApp::planRouteOption()
         error_ = "--route: expected FROM,TO[,CLASS]";
         return;
     }
-    routeFrom_ = find(parts[0]);
+    const bool free = fromStart(parts[0]);
+    if (free && !freeStart_) {
+        return;
+    }
+    if (!free) {
+        routeFrom_ = find(parts[0]);
+    }
     routeTo_ = find(parts[1]);
     routeClass_ = parts.size() > 2 && parts[2].size() == 1 ? parts[2][0] : 0;
-    if (!routeFrom_ || !routeTo_) {
+    if (!hasStart() || !routeTo_) {
         error_ = "--route: unknown runway end or parking position";
         return;
     }
-    aptmap::RouteOptions opt;
-    opt.aircraftClass = routeClass_;
-    route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, routeFrom_.position(geometry_), routeTo_, opt);
+    route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, startPoint(), routeTo_, routeOptions());
 }
 
-bool ViewerApp::routePointCombo(const char *id, aptmap::Destination &point)
+bool ViewerApp::routePointCombo(const char *id, aptmap::Destination &point, bool start)
 {
-    const std::string preview = point.valid(geometry_) ? point.name(geometry_) : "Select...";
+    std::string preview = point.valid(geometry_) ? point.name(geometry_) : "Select...";
+    const bool free = start && freeStart_;
+    if (start && pickingStart_ && !pickPressed_) {
+        preview = "Click on the map...";
+    } else if (free) {
+        char buf[48];
+        std::snprintf(buf, sizeof buf, freeStartHeading_ ? "Position on the map, %03.0f" : "Position on the map",
+                      freeStartHeading_.value_or(0.0));
+        preview = buf;
+    }
     bool changed = false;
     ImGui::SetNextItemWidth(-1);
     if (ImGui::BeginCombo(id, preview.c_str(), ImGuiComboFlags_HeightLargest)) {
+        if (start) {
+            if (ImGui::Selectable("Position on the map...", free)) {
+                pickingStart_ = true; // placed by the next click on the map
+            }
+            ImGui::SetItemTooltip("Click on the map to place the aircraft; drag to set its heading");
+        }
         auto item = [&](const aptmap::Destination &d) {
             ImGui::PushID(static_cast<int>(d.kind) * 100000 + d.index);
-            const bool selected = d == point;
+            const bool selected = !free && d == point;
             if (ImGui::Selectable(d.name(geometry_).c_str(), selected)) {
                 point = d;
                 changed = true;
+                if (start) {
+                    freeStart_ = pickingStart_ = false;
+                }
             }
             if (selected) {
                 ImGui::SetItemDefaultFocus();
@@ -444,9 +548,30 @@ void ViewerApp::drawRoutePanel(float width)
     };
     bool changed = false;
     label("From");
-    changed |= routePointCombo("##from", routeFrom_);
+    changed |= routePointCombo("##from", routeFrom_, true);
+    if (pickingStart_) {
+        ImGui::TextDisabled("Click on the map; drag to set the heading (Esc: cancel)");
+    }
+    if (freeStart_) {
+        label("Heading");
+        bool known = freeStartHeading_.has_value();
+        if (ImGui::Checkbox("##hdgknown", &known)) {
+            freeStartHeading_ = known ? std::optional<double>(0.0) : std::nullopt;
+            changed = true;
+        }
+        ImGui::SetItemTooltip("Aircraft heading known: the route leaves ahead of it if possible");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!known);
+        float h = static_cast<float>(freeStartHeading_.value_or(0.0));
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::SliderFloat("##hdg", &h, 0.0f, 359.0f, known ? "%03.0f deg" : "unknown")) {
+            freeStartHeading_ = h;
+            changed = true;
+        }
+        ImGui::EndDisabled();
+    }
     label("To");
-    if (routePointCombo("##to", routeTo_)) {
+    if (routePointCombo("##to", routeTo_, false)) {
         changed = true;
         manualText_[0] = '\0'; // destination chosen here instead of typed
     }
@@ -465,24 +590,20 @@ void ViewerApp::drawRoutePanel(float width)
         planManualRoute();
     }
     if (changed) {
-        if (manualText_[0]) {
-            planManualRoute(); // from the new start / for the new size
-        } else {
-            route_.reset(); // planned for other end points / size
-        }
+        startChanged();
     }
-    const bool ready = routeFrom_.valid(geometry_) && routeTo_.valid(geometry_) && !(routeFrom_ == routeTo_);
+    const bool ready = hasStart() && routeTo_.valid(geometry_) && (freeStart_ || !(routeFrom_ == routeTo_));
     ImGui::BeginDisabled(!ready);
     if (ImGui::Button("Plan route")) {
         manualText_[0] = '\0';
-        aptmap::RouteOptions opt;
-        opt.aircraftClass = routeClass_;
-        route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, routeFrom_.position(geometry_), routeTo_, opt);
+        route_ = aptmap::planTaxiRouteTo(*airport_, geometry_, startPoint(), routeTo_, routeOptions());
     }
     ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button("Clear")) {
         routeFrom_ = routeTo_ = {};
+        freeStart_ = pickingStart_ = pickPressed_ = false;
+        freeStartHeading_.reset();
         manualText_[0] = '\0';
         route_.reset();
     }
@@ -664,16 +785,27 @@ void ViewerApp::drawMap(ImVec2 origin, ImVec2 size)
         route_ && route_->ok ? std::span<const aptmap::Vec2>(route_->points) : std::span<const aptmap::Vec2>();
     const std::span<const aptmap::Vec2> openTaxiway =
         route_ && route_->ok ? std::span<const aptmap::Vec2>(route_->openTaxiway) : std::span<const aptmap::Vec2>();
+    // A free route start with a heading is drawn as the aircraft (size of its class)
+    std::optional<aptmap::AircraftMarker> aircraft;
+    if (freeStart_ && freeStartHeading_) {
+        static const float lengths[] = {30.0f, 12.0f, 20.0f, 40.0f, 55.0f, 70.0f, 75.0f}; // unknown, A..F
+        aircraft = aptmap::AircraftMarker{freeStartPos_, static_cast<float>(*freeStartHeading_),
+                                          lengths[routeClass_ ? routeClass_ - 'A' + 1 : 0]};
+    }
     drawStats_ =
-        aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_, std::nullopt, {}, route, openTaxiway);
+        aptmap::drawMap(dl, geometry_, camera_, origin, size, layers_, style_, aircraft, {}, route, openTaxiway);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     // Smoothed so the number is readable; the first frame of an airport sets it directly
     drawMs_ = drawMs_ > 0.0 ? drawMs_ * 0.9 + ms * 0.1 : ms;
     aptmap::drawScaleBar(dl, camera_, origin, size, style_);
     aptmap::drawNorthArrow(dl, camera_, origin, size, style_);
     // Taxi route end points
+    if (freeStart_ && !freeStartHeading_) {
+        const aptmap::Vec2 p = camera_.toScreen(freeStartPos_, toVec(size));
+        aptmap::drawDestinationMarker(dl, style_, {origin.x + p.x, origin.y + p.y}, "From", style_.aircraft, origin, size);
+    }
     for (const aptmap::Destination *d : {&routeFrom_, &routeTo_}) {
-        if (d->valid(geometry_)) {
+        if (d->valid(geometry_) && !(d == &routeFrom_ && freeStart_)) {
             const aptmap::Vec2 p = camera_.toScreen(d->position(geometry_), toVec(size));
             aptmap::drawDestinationMarker(dl, style_, {origin.x + p.x, origin.y + p.y},
                                           (d == &routeFrom_ ? "From " : "To ") + d->name(geometry_),
@@ -725,12 +857,16 @@ void ViewerApp::handleMapInput(ImVec2 origin, ImVec2 size)
     hoverText_.clear();
     hoverParking_ = -1;
     hoverEdge_ = -1;
+    if (pickingStart_) {
+        pickStart(mouse, vsize, inside); // the left button places the route start instead of panning
+    }
     if (inside && !io.WantCaptureMouse) {
         if (io.MouseWheel != 0.0f) {
             camera_.zoomAt(mouse, std::pow(1.25, io.MouseWheel), vsize);
             autoFit_ = false;
         }
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f) && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
+        if (!pickingStart_ && !pickPressed_ && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 0.0f) &&
+            (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f)) {
             camera_.pan(toVec(io.MouseDelta));
             autoFit_ = false;
         }

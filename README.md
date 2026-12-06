@@ -230,7 +230,10 @@ just "Global Scenery" for the default airports).
 Taxi route (side panel): pick *From* and *To* among the runway ends and parking
 positions (grouped as in the plugin), optionally the aircraft size class, then
 *Plan route*: the same planner as the plugin; the route is drawn in magenta, both
-ends are marked, and the taxiways, length and warnings are listed.
+ends are marked, and the taxiways, length and warnings are listed. *From* can also be
+*Position on the map...*: the next click on the map places the aircraft there, dragging
+from it sets its heading (drawn as the aircraft; *Heading* in the panel adjusts or clears it,
+Esc cancels). With a heading the route leaves ahead of the aircraft where possible, as in the plugin.
 Keys: `F` fit, `N` north up, `+`/`-` zoom, arrows pan. Fit leaves the airport boundary out
 while the Boundary layer is off (as does the plugin's whole-airport view). The map refits when the window resizes,
 until you zoom or pan (rotating keeps it).
@@ -244,6 +247,7 @@ until you zoom or pan (rotating keeps it).
 | `--size WxH`        | Window size (default 1400x900)                                  |
 | `--screenshot FILE` | Render in a hidden window, save FILE (binary PPM) and exit      |
 | `--route FROM,TO[,C]` | Plan a taxi route once the airport is shown (runway end / parking names, optional class A-F), e.g. `08R,606,C` |
+| `--start LAT,LON[,HDG]` | Route start anywhere, with the aircraft's true heading; `start` as FROM in `--route` / `--manual` uses it, e.g. `--start 48.3522,11.7745,270 --route start,26R` |
 | `--mouse X,Y`       | With `--screenshot`: mouse rests at window point X,Y; waits for hover labels |
 
 ## aptdat-dump

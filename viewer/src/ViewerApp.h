@@ -32,6 +32,7 @@ struct ViewerOptions {
     bool                  taxiNetwork = false;
     std::string           route;              // "FROM,TO[,CLASS]": plan once the airport is shown
     std::string           manualRoute;        // "FROM:TAXIWAYS, DESTINATION[:CLASS]": manual route, likewise
+    std::string           start;              // "LAT,LON[,HEADING]": route start anywhere (FROM "start" above)
     bool                  usePrefs = true;    // layer switches from / to the prefs file (off for screenshots)
 };
 
@@ -68,8 +69,16 @@ private:
     void handleMapInput(ImVec2 origin, ImVec2 size);
     // Taxi route section: From / To (runway ends, parking positions), aircraft class
     void drawRoutePanel(float width);
-    bool routePointCombo(const char *id, aptmap::Destination &point);
+    // `start`: the From combo (with "Position on the map")
+    bool routePointCombo(const char *id, aptmap::Destination &point, bool start);
     void resetRoute();
+    bool hasStart() const { return freeStart_ || routeFrom_.valid(geometry_); }
+    aptmap::Vec2 startPoint() const { return freeStart_ ? freeStartPos_ : routeFrom_.position(geometry_); }
+    aptmap::RouteOptions routeOptions() const; // aircraft class, heading at a free start
+    void startChanged();                       // replans a manual route, drops a planned one
+    bool applyStartOption();                   // ViewerOptions::start -> free start; false if malformed
+    // Picking the free start on the map: press = position, drag = heading
+    void pickStart(aptmap::Vec2 mouse, aptmap::Vec2 viewportSize, bool inside);
     void planRouteOption(); // ViewerOptions::route / manualRoute
     void planManualRoute(); // from routeFrom_ along manualText_ (on every edit)
 
@@ -111,6 +120,13 @@ private:
     char                              routeClass_ = 0;   // aircraft size class, 0 = unknown
     char                              manualText_[256] = {}; // manual route: taxiways, then destination
     std::optional<aptmap::TaxiRoute>  route_;            // last "Plan route" / manual route result (also errors)
+    // Route start anywhere ("Position on the map"), instead of routeFrom_
+    bool                              freeStart_ = false;
+    aptmap::Vec2                      freeStartPos_{};      // local metres
+    std::optional<double>             freeStartHeading_;    // true heading; none = unknown
+    bool                              pickingStart_ = false; // the next click on the map places it
+    bool                              pickPressed_ = false;  // ... and the button is still down
+    aptmap::Vec2                      pickPress_{};          // where it went down (map px)
     int                            hoverParking_ = -1;   // parking position under the mouse this frame
     int                            hoverEdge_ = -1;      // else taxi network segment under the mouse
     aptmap::Vec2                   hoverPoint_{};        // mouse position in the map (px)
