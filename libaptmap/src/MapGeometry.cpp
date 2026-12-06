@@ -388,6 +388,15 @@ struct Builder {
         for (Vec2 c : s.corners) {
             g.bounds.add(c);
         }
+        for (std::size_t i = 0; i < 2; ++i) {
+            s.blastPadM[i] = static_cast<float>(std::max(0.0, rwy.ends[i].overrunM));
+            const Vec2 out = dir * (i == 0 ? -s.blastPadM[i] : s.blastPadM[i]);
+            const Vec2 e = s.ends[i];
+            s.blastPads[i] = {e + p, e + out + p, e + out - p, e - p};
+            for (Vec2 c : s.blastPads[i]) {
+                g.bounds.add(c);
+            }
+        }
         g.runways.push_back(std::move(s));
     }
 
@@ -611,6 +620,9 @@ struct Builder {
         }
         for (const auto &r : g.runways) {
             pts.insert(pts.end(), r.corners.begin(), r.corners.end());
+            for (const auto &pad : r.blastPads) {
+                pts.insert(pts.end(), pad.begin(), pad.end());
+            }
         }
         for (const auto &h : g.helipads) {
             pts.insert(pts.end(), h.corners.begin(), h.corners.end());

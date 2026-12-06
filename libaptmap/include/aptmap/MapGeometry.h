@@ -104,7 +104,22 @@ struct Polyline {
 
 struct RunwayShape {
     std::array<Vec2, 4>        corners;       // e0+p, e1+p, e1-p, e0-p
-    std::array<Vec2, 2>        ends;
+    std::array<Vec2, 2>        ends;          // thresholds as in apt.dat (the runway itself)
+    // Blast pads beyond each end (apt.dat overrun length, 0 = none): corners
+    // like `corners`, from the end outwards (end+p, outer+p, outer-p, end-p)
+    std::array<float, 2>               blastPadM{};
+    std::array<std::array<Vec2, 4>, 2> blastPads{};
+
+    // End `i` including its blast pad (labels go beyond it)
+    Vec2 outerEnd(std::size_t i) const
+    {
+        const Vec2 d = ends[1] - ends[0];
+        const float len = length(d);
+        if (len <= 0.0f || blastPadM[i] <= 0.0f) {
+            return ends[i];
+        }
+        return ends[i] + d * ((i == 0 ? -blastPadM[i] : blastPadM[i]) / len);
+    }
     std::array<std::string, 2> names;
     float                      widthM = 0.0f;
     float                      lengthM = 0.0f;

@@ -302,12 +302,35 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
 
     if (layers.runways) {
         for (const auto &r : g.runways) {
-            if (!cornersVisible(r.corners)) {
-                continue;
-            }
             const ImU32 col = r.surface == SurfaceClass::Water  ? st.runwayWater
                               : r.surface == SurfaceClass::Soft ? st.runwaySoft
                                                                 : st.runway;
+            // Blast pads: the runway's surface, yellow chevrons pointing at the
+            // runway once it is wide enough on screen (every 30 m, 45 degrees)
+            for (std::size_t i = 0; i < 2; ++i) {
+                const auto &pad = r.blastPads[i];
+                const float len = r.blastPadM[i];
+                if (len <= 0.0f || !cornersVisible(pad)) {
+                    continue;
+                }
+                dl.AddQuadFilled(x(pad[0]), x(pad[1]), x(pad[2]), x(pad[3]), col);
+                if (r.surface != SurfaceClass::Hard || r.widthM / mpp <= 6.0f) {
+                    continue;
+                }
+                const Vec2 u = (r.outerEnd(i) - r.ends[i]) * (1.0f / len);
+                const Vec2 q{-u.y, u.x};
+                const float half = r.widthM * 0.4f;
+                for (float t = 10.0f; t < len - 5.0f; t += 30.0f) {
+                    const float t1 = std::min(t + half, len);
+                    const Vec2 apex = r.ends[i] + u * t;
+                    const float w = px(0.9f, 1.0f, 3.0f);
+                    dl.AddLine(x(apex), x(r.ends[i] + u * t1 + q * (t1 - t)), st.centreline, w);
+                    dl.AddLine(x(apex), x(r.ends[i] + u * t1 - q * (t1 - t)), st.centreline, w);
+                }
+            }
+            if (!cornersVisible(r.corners)) {
+                continue;
+            }
             const ImVec2 c0 = x(r.corners[0]), c1 = x(r.corners[1]), c2 = x(r.corners[2]), c3 = x(r.corners[3]);
             dl.AddQuadFilled(c0, c1, c2, c3, col);
             if (r.surface == SurfaceClass::Hard && r.widthM / mpp > 6.0f) {
@@ -457,7 +480,7 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
     LabelPlacer labels(dl, font, fontSize, origin, vmax, st);
     if (layers.runways && layers.runwayLabels) {
         for (const auto &r : g.runways) {
-            const ImVec2 s0 = x(r.ends[0]), s1 = x(r.ends[1]);
+            const ImVec2 s0 = x(r.outerEnd(0)), s1 = x(r.outerEnd(1)); // beyond the blast pads
             float dx = s1.x - s0.x, dy = s1.y - s0.y;
             const float len = std::sqrt(dx * dx + dy * dy);
             if (len < 1.0f) {

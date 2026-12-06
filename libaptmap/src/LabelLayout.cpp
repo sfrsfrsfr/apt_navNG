@@ -43,7 +43,7 @@ LabelFit fitTaxiwayLabels(const MapGeometry &g, const MapLayers &layers, double 
     if (layers.runways && layers.runwayLabels) {
         const float off = runwayLabelOffset(fontSize);
         for (const auto &r : g.runways) {
-            const Vec2 s0 = screen(r.ends[0]), s1 = screen(r.ends[1]);
+            const Vec2 s0 = screen(r.outerEnd(0)), s1 = screen(r.outerEnd(1));
             const Vec2 d = s1 - s0;
             const float len = length(d);
             if (len < 1.0f) {
