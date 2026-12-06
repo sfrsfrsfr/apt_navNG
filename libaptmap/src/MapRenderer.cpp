@@ -343,13 +343,38 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImVec2 c0 = x(r.corners[0]), c1 = x(r.corners[1]), c2 = x(r.corners[2]), c3 = x(r.corners[3]);
             dl.AddQuadFilled(c0, c1, c2, c3, col);
             if (r.surface == SurfaceClass::Hard && r.widthM / mpp > 6.0f) {
-                // dashed centreline once the runway is wide enough on screen
-                const Vec2 d = r.ends[1] - r.ends[0];
-                const int dashes = std::max(1, static_cast<int>(r.lengthM / 60.0f));
+                // Once the runway is wide enough on screen: dashed centreline
+                // between the landing thresholds; a displaced threshold gets a
+                // bar across the runway and arrows along the centreline in
+                // front of it, pointing at it (every 40 m)
+                const Vec2 a = r.threshold(0);
+                const Vec2 d = r.threshold(1) - a;
+                const float w = px(0.9f, 1.0f, 3.0f);
+                const int dashes = std::max(1, static_cast<int>(length(d) / 60.0f));
                 for (int i = 0; i < dashes; i += 1) {
                     const float t0 = (static_cast<float>(i) + 0.2f) / static_cast<float>(dashes);
                     const float t1 = (static_cast<float>(i) + 0.7f) / static_cast<float>(dashes);
-                    dl.AddLine(x(r.ends[0] + d * t0), x(r.ends[0] + d * t1), st.runwayMarking, px(0.9f, 1.0f, 3.0f));
+                    dl.AddLine(x(a + d * t0), x(a + d * t1), st.runwayMarking, w);
+                }
+                const Vec2 u = (r.ends[1] - r.ends[0]) * (1.0f / std::max(r.lengthM, 1.0f));
+                const Vec2 q{-u.y, u.x};
+                const float half = r.widthM * 0.5f;
+                for (std::size_t e = 0; e < 2; ++e) {
+                    const float disp = r.displacedM[e];
+                    if (disp <= 0.0f) {
+                        continue;
+                    }
+                    const Vec2 in = e == 0 ? u : u * -1.0f; // towards the threshold
+                    const Vec2 t = r.threshold(e);
+                    dl.AddLine(x(t + q * half), x(t - q * half), st.runwayMarking, px(3.0f, 1.5f, 8.0f));
+                    for (float s = 10.0f; s + 15.0f <= disp - 5.0f; s += 40.0f) {
+                        const Vec2 tail = r.ends[e] + in * s;
+                        const Vec2 tip = r.ends[e] + in * std::min(s + 25.0f, disp - 5.0f);
+                        dl.AddLine(x(tail), x(tip), st.runwayMarking, w);
+                        const Vec2 back = tip - in * 6.0f;
+                        dl.AddLine(x(back + q * 3.0f), x(tip), st.runwayMarking, w);
+                        dl.AddLine(x(back - q * 3.0f), x(tip), st.runwayMarking, w);
+                    }
                 }
             }
         }

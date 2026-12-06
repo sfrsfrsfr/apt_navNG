@@ -390,6 +390,7 @@ struct Builder {
         }
         for (std::size_t i = 0; i < 2; ++i) {
             s.blastPadM[i] = static_cast<float>(std::max(0.0, rwy.ends[i].overrunM));
+            s.displacedM[i] = std::clamp(static_cast<float>(rwy.ends[i].displacedM), 0.0f, s.lengthM * 0.45f);
             const Vec2 out = dir * (i == 0 ? -s.blastPadM[i] : s.blastPadM[i]);
             const Vec2 e = s.ends[i];
             s.blastPads[i] = {e + p, e + out + p, e + out - p, e - p};

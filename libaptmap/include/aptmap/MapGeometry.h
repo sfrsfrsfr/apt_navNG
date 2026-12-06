@@ -109,11 +109,23 @@ struct RunwayShape {
     // like `corners`, from the end outwards (end+p, outer+p, outer-p, end-p)
     std::array<float, 2>               blastPadM{};
     std::array<std::array<Vec2, 4>, 2> blastPads{};
+    // Displaced threshold of each end (apt.dat, metres from the end inwards; 0 = none)
+    std::array<float, 2>               displacedM{};
     // Paved shoulders beside the runway and its blast pads (0 m = none):
     // left and right of ends[0] -> ends[1], each from the runway edge outwards
     float                              shoulderM = 0.0f;
     std::array<std::array<Vec2, 4>, 2> shoulders{};
 
+    // Landing threshold of end `i`: the end moved inwards by its displacement
+    Vec2 threshold(std::size_t i) const
+    {
+        const Vec2 d = ends[1] - ends[0];
+        const float len = length(d);
+        if (len <= 0.0f || displacedM[i] <= 0.0f) {
+            return ends[i];
+        }
+        return ends[i] + d * ((i == 0 ? displacedM[i] : -displacedM[i]) / len);
+    }
     // End `i` including its blast pad (labels go beyond it)
     Vec2 outerEnd(std::size_t i) const
     {
