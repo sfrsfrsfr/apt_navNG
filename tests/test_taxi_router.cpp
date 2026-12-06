@@ -761,3 +761,97 @@ TEST_CASE("taxi route: no hop back to the end of a runway met a little past it",
     CHECK(r.warnings.empty());
     CHECK(length(r.points.back() - f.at(50, 0)) < 1.0f);
 }
+
+TEST_CASE("taxi route: on a taxiway the route leaves ahead of the aircraft", "[route]")
+{
+    // Ring of taxiways A(0,0) B(100,0) C(100,100) D(0,100); an optional stand at (30,5)
+    auto ring = [](bool stand) {
+        char text[1024];
+        std::snprintf(text, sizeof text,
+                      "1 0 0 0 XRNG Ring\n"
+                      "1302 datum_lat 0\n1302 datum_lon 0\n"
+                      "%s"
+                      "1201 0 0 both 0 A\n"
+                      "1201 0 %.9f both 1 B\n"
+                      "1201 %.9f %.9f both 2 C\n"
+                      "1201 %.9f 0 both 3 D\n"
+                      "1202 0 1 twoway taxiway_C A\n"
+                      "1202 1 2 twoway taxiway_C B\n"
+                      "1202 2 3 twoway taxiway_C C\n"
+                      "1202 3 0 twoway taxiway_C D\n"
+                      "99\n",
+                      stand ? "1300 0.000045 0.000270 180 gate jets S1\n" : "", 100 * kM, 100 * kM, 100 * kM,
+                      100 * kM);
+        return std::string(text);
+    };
+    const Fixture f(ring(false));
+    const Vec2 from = f.at(30, 0), to = f.at(110, 50);
+    RouteOptions opt;
+    SECTION("no heading: shortest, behind or not")
+    {
+        const auto r = planTaxiRoute(f.apt, f.geo, from, to, opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+    }
+    SECTION("facing east: the short way, it is ahead")
+    {
+        opt.startHeadingDeg = 90.0;
+        const auto r = planTaxiRoute(f.apt, f.geo, from, to, opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+        CHECK(r.warnings.empty());
+    }
+    SECTION("facing west: around the ring, not turning back")
+    {
+        opt.startHeadingDeg = 270.0;
+        const auto r = planTaxiRoute(f.apt, f.geo, from, to, opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "D", "C", "B"});
+        CHECK(r.lengthM == Approx(30 + 100 + 100 + 50 + 10).margin(1.0));
+        CHECK(r.warnings.empty());
+        // Manual routes too
+        const auto spec = parseManualRoute(f.geo, "B");
+        const auto m = planManualRoute(f.apt, f.geo, from, spec, opt);
+        REQUIRE(m.ok);
+        REQUIRE(m.points.size() >= 3); // up to where it joins B (no destination yet): west first, along A to D
+        CHECK(length(m.points[1] - f.at(0, 0)) < 1.0f);
+        CHECK(m.lengthM == Approx(30 + 100 + 100).margin(1.0));
+    }
+    SECTION("facing west, turning back cheaper than the detour: behind (warned)")
+    {
+        opt.startHeadingDeg = 270.0;
+        opt.startTurnBackCostM = 100.0; // detour 160 m longer
+        const auto r = planTaxiRoute(f.apt, f.geo, from, to, opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+        CHECK(r.warnings == std::vector<std::string>{"The route starts behind the aircraft (turn around first)."});
+    }
+    SECTION("facing north-west, a little beside the taxiway: still ahead")
+    {
+        opt.startHeadingDeg = 300.0;
+        const auto r = planTaxiRoute(f.apt, f.geo, f.at(30, 4), to, opt);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "D", "C", "B"});
+        CHECK(r.warnings.empty());
+    }
+    SECTION("at a stand: may be pushed back, the shortest way")
+    {
+        const Fixture fs(ring(true));
+        opt.startHeadingDeg = 270.0;
+        const auto r = planTaxiRoute(fs.apt, fs.geo, fs.at(30, 0), fs.at(110, 50), opt);
+        REQUIRE(r.ok);
+        CHECK(r.taxiways == std::vector<std::string>{"A", "B"});
+    }
+}
+
+TEST_CASE("taxi route: facing away from the only way, it starts behind (warned)", "[route]")
+{
+    const Fixture f("1 0 0 0 XLIN Line\n1302 datum_lat 0\n1302 datum_lon 0\n"
+                    "1201 0 0 both 0 A\n1201 0 " + std::to_string(200 * kM) + " both 1 B\n"
+                    "1202 0 1 twoway taxiway_C A\n99\n");
+    RouteOptions opt;
+    opt.startHeadingDeg = 270.0;
+    const auto r = planTaxiRoute(f.apt, f.geo, f.at(100, 0), f.at(190, 10), opt);
+    REQUIRE(r.ok);
+    CHECK(r.lengthM == Approx(90 + 10).margin(1.0));
+    CHECK(r.warnings == std::vector<std::string>{"The route starts behind the aircraft (turn around first)."});
+}

@@ -125,7 +125,11 @@ the settings window.
   a smaller width class (`taxiway_X` in the network) are avoided, and if there
   is no route without them they are used and listed as too narrow; a parking
   position for a smaller class gives a warning. No check with an unknown
-  wingspan or along taxi lines (no widths). The route is not updated as the
+  wingspan or along taxi lines (no widths). Away from a parking position (more
+  than 20 m; at a stand the aircraft may be pushed back) the route leaves ahead
+  of the aircraft (its true heading): starting behind it counts as 1000 m more,
+  so it turns around only if the way ahead is that much longer ("The route
+  starts behind the aircraft (turn around first)"). The route is not updated as the
   aircraft moves (plan again), and a new destination clears it.
 - **Settings window**: sections *Map window*, *Transparency* and *Layers*
   open and close; the window height follows the content (top edge fixed, at

@@ -12,6 +12,7 @@
 
 #include "aptdat/Airport.h"
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -101,6 +102,13 @@ struct RouteOptions {
     // pieces: joins, split stubs); sharper ones - turning back on the spot or
     // looping around - only if there is no other way (then warned about).
     double maxTurnDeg = 120.0;
+    // True heading of the aircraft at the start (none = unknown). Away from a
+    // parking position (more than sameStandRadiusM; at a stand it may be
+    // pushed back) a route leaving behind the aircraft (its first pieces
+    // turning more than maxTurnDeg from the heading) costs startTurnBackCostM
+    // more, so one ahead is taken unless it is that much longer (warned about).
+    std::optional<double> startHeadingDeg;
+    double startTurnBackCostM = 1000.0;
     // Runway destinations: the runway is finally entered at most this far off
     // its takeoff direction and not taxied against it (crossing it on the way
     // is fine). Other routes only if there is no such one (then warned about).

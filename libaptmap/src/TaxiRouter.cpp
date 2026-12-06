@@ -744,6 +744,7 @@ struct EdgeIndex {
     }
 };
 
+constexpr const char *kStartsBehind = "The route starts behind the aircraft (turn around first).";
 constexpr int kLoopRounds = 8; // loops ruled out per route (TurnSearch::findLoop)
 
 // Taxiing `next` right after `piece` turns by more than the angle whose
@@ -767,9 +768,10 @@ public:
     static constexpr float kRefPieceM = 1.0f;
     static constexpr float kShortPieceM = 5.0f;
 
-    TurnSearch(const Graph &g, const EdgeIndex &edges, int start, int stages, double maxTurnDeg)
+    // `heading`: direction the aircraft faces at the start (zero = unknown)
+    TurnSearch(const Graph &g, const EdgeIndex &edges, int start, int stages, double maxTurnDeg, Vec2 heading = {})
         : g_(g), edges_(edges), start_(start), stages_(static_cast<std::uint64_t>(stages)),
-          minCos_(static_cast<float>(std::cos(maxTurnDeg * std::numbers::pi / 180.0)))
+          minCos_(static_cast<float>(std::cos(maxTurnDeg * std::numbers::pi / 180.0))), heading_(heading)
     {
     }
     void reset()
@@ -810,7 +812,7 @@ public:
     {
         const int e = edge[static_cast<std::size_t>(s)];
         if (e < 0 || fromStart(e)) {
-            return false; // the connection from the start says nothing about the aircraft's heading
+            return false; // the connection from the start: see againstHeading
         }
         const Vec2 last = edges_.piece(g_, e);
         if (turnsBack(last, next, minCos_)) {
@@ -818,6 +820,35 @@ public:
         }
         const int before = lastLong[static_cast<std::size_t>(s)];
         return length(last) < kShortPieceM && before >= 0 && turnsBack(edges_.piece(g_, before), next, minCos_);
+    }
+    // Taxiing `next` in state s leaves behind the aircraft: turns more sharply
+    // than maxTurnDeg from its heading (if known) - the connection from the
+    // start if 5 m or longer (one a little beside the line reaches it
+    // sideways), then the pieces up to the first one of kShortPieceM
+    bool againstHeading(int s, Vec2 next) const
+    {
+        if (heading_.x == 0.0f && heading_.y == 0.0f) {
+            return false;
+        }
+        const int e = edge[static_cast<std::size_t>(s)];
+        if (e < 0) {
+            return length(next) >= kShortPieceM && turnsBack(heading_, next, minCos_);
+        }
+        const bool early = fromStart(e) ||
+                           (lastLong[static_cast<std::size_t>(s)] < 0 && length(edges_.piece(g_, e)) < kShortPieceM);
+        return early && turnsBack(heading_, next, minCos_);
+    }
+    // The path to `target` leaves behind the aircraft (againstHeading)
+    bool startsBehind(int target) const
+    {
+        for (int st = target; st >= 0; st = prev[static_cast<std::size_t>(st)]) {
+            const int p = prev[static_cast<std::size_t>(st)];
+            if (p >= 0 && via[static_cast<std::size_t>(st)] &&
+                againstHeading(p, g_.nodes[static_cast<std::size_t>(node(st))] - g_.nodes[static_cast<std::size_t>(node(p))])) {
+                return true;
+            }
+        }
+        return false;
     }
     // State after taxiing `e` (one of adj[node(s)]) from state s, in stage `st`
     int follow(int s, const Edge &e, int st)
@@ -846,14 +877,18 @@ public:
     // A loop in the path to `target`: the route reverses its direction (more
     // than 150 degrees) within kLoopM of travel - several turns each allowed,
     // together a turnaround no aircraft taxis. Returns the sharpest turn in it
-    // (edge ids) to rule out, none if the path has no loop.
+    // (edge ids) to rule out, none if the path has no loop. With the
+    // aircraft's heading known, a short connection from the start (sideways
+    // onto the line) does not count: reverses() checks the heading instead.
     std::optional<std::pair<int, int>> findLoop(int target) const
     {
         constexpr float kLoopM = 35.0f;
+        const bool known = heading_.x != 0.0f || heading_.y != 0.0f;
         std::vector<int> ids; // edges along the path
         for (int st = target; st >= 0; st = prev[static_cast<std::size_t>(st)]) {
             const int e = edge[static_cast<std::size_t>(st)];
-            if (e >= 0 && (ids.empty() || ids.back() != e)) {
+            const bool sideways = known && e >= 0 && fromStart(e) && length(edges_.piece(g_, e)) < kShortPieceM;
+            if (e >= 0 && !sideways && (ids.empty() || ids.back() != e)) {
                 ids.push_back(e);
             }
         }
@@ -902,6 +937,7 @@ private:
     int                                      start_;
     std::uint64_t                            stages_;
     float                                    minCos_;
+    Vec2                                     heading_;
     std::unordered_map<std::uint64_t, int>   ids_;
     std::unordered_set<std::uint64_t>        bans_;
 
@@ -1041,6 +1077,22 @@ void orientArrival(Graph &graph, int end, double headingDeg, const RouteOptions 
         }
         graph.adj[static_cast<std::size_t>(arrived)].push_back(last);
     }
+}
+
+// Direction the aircraft faces at `from` for TurnSearch: zero if unknown or
+// at a parking position (it may be pushed back from there).
+Vec2 startHeading(const MapGeometry &geometry, Vec2 from, const RouteOptions &opt)
+{
+    if (!opt.startHeadingDeg) {
+        return {};
+    }
+    for (const auto &s : geometry.startups) {
+        if (length(s.pos - from) <= opt.sameStandRadiusM) {
+            return {};
+        }
+    }
+    const double h = *opt.startHeadingDeg * std::numbers::pi / 180.0;
+    return {static_cast<float>(std::sin(h)), static_cast<float>(std::cos(h))};
 }
 
 // Parking positions at the ends of a route: a parking destination and the
@@ -1336,7 +1388,7 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
     // used with `entryRule`
     const RunwayEntry entry(geometry, toStand, opt);
     const bool entryKnown = entry.active() && !entry.inside(from);
-    TurnSearch states(graph, edgeIndex, start, 2, opt.maxTurnDeg);
+    TurnSearch states(graph, edgeIndex, start, 2, opt.maxTurnDeg, startHeading(geometry, from, opt));
     int target = -1;
     auto search = [&](char limit, bool noTurns, EntryRule rule) {
         const bool entryRule = rule != EntryRule::Off;
@@ -1369,9 +1421,10 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
                 if (noTurns && (states.reverses(s, piece) || states.banned(s, e))) {
                     continue;
                 }
+                const double back = states.againstHeading(s, piece) ? opt.startTurnBackCostM : 0.0;
                 auto relax = [&](int nextStage, double extra = 0.0) {
                     const int t = states.follow(s, e, nextStage);
-                    const double nd = d + e.cost + extra;
+                    const double nd = d + e.cost + back + extra;
                     if (nd < states.dist[static_cast<std::size_t>(t)]) {
                         states.dist[static_cast<std::size_t>(t)] = nd;
                         states.prev[static_cast<std::size_t>(t)] = s;
@@ -1425,6 +1478,9 @@ TaxiRoute planRoute(const aptdat::Airport &airport, const MapGeometry &geometry,
         return route;
     }
     const bool wrongEntry = entryKnown && *planned == EntryRule::Off;
+    if (states.startsBehind(target)) {
+        route.warnings.push_back(kStartsBehind);
+    }
     if (turns) {
         route.warnings.push_back("The route turns back on the spot (no other way found).");
     }
@@ -1628,7 +1684,7 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
     // States: TurnSearch with the stage, so turning back on the spot can be
     // excluded (first try; allowed only if there is no other way)
     const EdgeIndex edgeIndex(graph);
-    TurnSearch states(graph, edgeIndex, start, P, opt.maxTurnDeg);
+    TurnSearch states(graph, edgeIndex, start, P, opt.maxTurnDeg, startHeading(geometry, from, opt));
     const RunwayEntry entry(geometry, hasDest ? spec.destination : Destination{}, opt);
     const bool entryKnown = entry.active() && !entry.inside(from);
     int target = -1, maxStage = 0;
@@ -1680,7 +1736,7 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
                     continue;
                 }
                 int next;
-                const double c = cost(e, stage, next);
+                const double c = cost(e, stage, next) + (states.againstHeading(s, piece) ? opt.startTurnBackCostM : 0.0);
                 if (c >= kClosed) {
                     continue;
                 }
@@ -1737,6 +1793,9 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
     route.ok = true;
     route.sizeChecked = route.narrowTaxiways.empty();
     addStandsPassedWarning(geometry, avoid, opt, route);
+    if (states.startsBehind(target)) {
+        route.warnings.push_back(kStartsBehind);
+    }
     if (turns) {
         route.warnings.push_back("The route turns back on the spot (no other way found).");
     }

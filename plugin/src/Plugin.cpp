@@ -467,6 +467,7 @@ std::optional<aptmap::Vec2> Plugin::routeStart(aptmap::TaxiRoute &route, aptmap:
     if (wingSpanRef_ && XPLMGetDatavf(wingSpanRef_, &span, 0, 1) == 1) {
         options.aircraftClass = aptmap::sizeClassForWingspan(span);
     }
+    options.startHeadingDeg = aircraft->headingDeg; // leave ahead of the aircraft (not at a stand)
     return geometry_.projection.toLocal(aircraft->position);
 }
 
