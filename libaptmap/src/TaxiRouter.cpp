@@ -356,40 +356,50 @@ void mergeLines(Graph &net, const Graph &lines, const RouteOptions &opt, const s
     for (const Vec2 p : lines.nodes) {
         net.addNode(p);
     }
-    // Line segments running along a one-way network edge are one-way the same
-    // way (the painted line beside an exit lane must not be driven backwards)
-    std::vector<std::size_t> oneWayEdges;
-    for (std::size_t k = 0; k < netSegments; ++k) {
-        if (net.segments[k].oneWay) {
-            oneWayEdges.push_back(k);
-        }
-    }
+    // Line segments running along a network edge belong to its taxiway: they
+    // take its name (so a manual route treats the painted line like the
+    // taxiway) and, if it is one-way, its direction (the painted line beside
+    // an exit lane must not be driven backwards); along a runway edge (costing
+    // more per metre) only its cost - the short pieces of crossing and turn-on
+    // lines parallel to it are no taxiing along the runway. The nearest such
+    // edge counts. Not its size class: the lines stay unchecked (a lead-in to
+    // a stand for small aircraft).
     for (const Segment &s : lines.segments) {
         int a = s.a + offset, b = s.b + offset;
-        bool oneWay = false;
         const Vec2 pa = lines.nodes[static_cast<std::size_t>(s.a)], pb = lines.nodes[static_cast<std::size_t>(s.b)];
         const Vec2 d = pb - pa, mid = (pa + pb) * 0.5f;
         const float len = length(d);
-        for (const std::size_t k : oneWayEdges) {
+        const Segment *along = nullptr;
+        bool reversed = false;
+        double best = opt.lineAlongM;
+        for (std::size_t k = 0; k < netSegments && len >= 1e-3f; ++k) {
             const Segment &e = net.segments[k];
             const Vec2 ea = net.nodes[static_cast<std::size_t>(e.a)], eb = net.nodes[static_cast<std::size_t>(e.b)];
             const Vec2 ed = eb - ea;
             const float elen = length(ed);
             double t;
-            if (len < 1e-3f || elen < 1e-3f || project(mid, ea, eb, t) > opt.lineAlongOneWayM) {
+            const double dist = elen < 1e-3f ? best : project(mid, ea, eb, t);
+            if (dist >= best) {
                 continue;
             }
             const float cosAngle = (d.x * ed.x + d.y * ed.y) / (len * elen);
             if (std::abs(cosAngle) < 0.9f) {
                 continue; // crossing, not running along
             }
-            oneWay = true;
-            if (cosAngle < 0.0f) {
-                std::swap(a, b); // the line was drawn against the edge's direction
-            }
-            break;
+            best = dist;
+            along = &e;
+            reversed = cosAngle < 0.0f;
         }
-        net.addSegment(a, b, oneWay, opt.lineCostFactor, -1, 0, true);
+        if (!along) {
+            net.addSegment(a, b, false, opt.lineCostFactor, -1, 0, true);
+            continue;
+        }
+        if (along->oneWay && reversed) {
+            std::swap(a, b); // the line was drawn against the edge's direction
+        }
+        const Segment e = *along; // addSegment may reallocate net.segments
+        const bool runway = e.factor > 1.0;
+        net.addSegment(a, b, e.oneWay, std::max(opt.lineCostFactor, e.factor), runway ? -1 : e.name, 0, true);
     }
     // Line points near a network edge; dead ends also from farther away (a
     // lead-in ending short of the taxiway), unless the hop passes within

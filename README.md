@@ -117,8 +117,9 @@ the settings window.
   start and destination are added too (1.2x cost, so the network wins where
   both run side by side), joined where a line point is within 5 m of an edge,
   where a line crosses one, and between dead ends (of lines or of the network)
-  and the other up to 50 m away; a line running along a one-way edge is
-  one-way the same way: the
+  and the other up to 50 m away; a line running along a network edge (within
+  8 m) counts as that taxiway (its name, runway cost and one-way direction),
+  so a manual route treats it like the taxiway: the
   last stretch to a stand follows its lead-in line instead of a straight leg
   from the nearest taxiway (that straight leg remains only as the fallback). Aircraft size: the ICAO class from the
   wingspan (TCAS wake data `wing_span_m`, slot 0; A < 15 m ... F); taxiways of

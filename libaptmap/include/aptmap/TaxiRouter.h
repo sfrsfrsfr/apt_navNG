@@ -61,7 +61,7 @@ struct RouteOptions {
     double lineRegionM = 400.0;
     double lineCostFactor = 1.2;
     double lineJoinM = 5.0;
-    double lineAlongOneWayM = 8.0;  // a guide line segment this close to and along a one-way edge takes its direction
+    double lineAlongM = 8.0;        // a guide line segment this close to and along a network edge takes its taxiway name, runway cost and one-way direction
     double lineEndJoinM = 50.0;     // dead ends of guide lines (a lead-in ending short of the taxiway; hop costs attachCostFactor)
     // (guide lines crossing a network edge are also joined at the crossing)
     // A network edge connected only as the fallback (farther than attachSlackM

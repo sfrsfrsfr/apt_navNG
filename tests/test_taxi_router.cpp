@@ -417,6 +417,57 @@ TEST_CASE("manual route: gaps between the entered taxiways are filled", "[route]
     CHECK(r.warnings[0].find("Also via B") != std::string::npos);
 }
 
+namespace {
+
+// Like LROP 223 "C1, 26R": the aircraft on taxiway K (y = 0, x -300..300),
+// taxiways N (x = -300) and P (x = 300) north to Q (y = 300, x -300..600), a
+// stand east of Q's end. A painted centreline runs along N and Q (from K's
+// west end to Q's east end), none along P.
+std::string branches()
+{
+    char text[3072];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XBRA Branches\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 %.9f both 0\n"           // K west (-300,0)
+                  "1201 0 %.9f both 1\n"           // K east (300,0)
+                  "1201 %.9f %.9f both 2\n"        // Q west (-300,300)
+                  "1201 %.9f %.9f both 3\n"        // Q at P (300,300)
+                  "1201 %.9f %.9f both 4\n"        // Q east (600,300)
+                  "1202 0 1 twoway taxiway_C K\n"
+                  "1202 0 2 twoway taxiway_C N\n"
+                  "1202 1 3 twoway taxiway_C P\n"
+                  "1202 2 3 twoway taxiway_C Q\n"
+                  "1202 3 4 twoway taxiway_C Q\n"
+                  "120\n111 0 %.9f 1\n111 %.9f %.9f 1\n115 %.9f %.9f\n" // centreline along N and Q
+                  "1300 %.9f %.9f 270 gate jets Stand 1\n"
+                  "99\n",
+                  -300 * kM, 300 * kM, 300 * kM, -300 * kM, 300 * kM, 300 * kM, 300 * kM, 600 * kM, -300 * kM,
+                  300 * kM, -300 * kM, 300 * kM, 600 * kM, 300 * kM, 610 * kM);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("manual route: a painted line along a taxiway counts as that taxiway", "[route]")
+{
+    // After K, N and Q are not entered (3x) like P: the centreline along N
+    // and Q must not make that way cheap (it would be, as an unnamed line).
+    const Fixture f(branches());
+    const auto r = planManualRoute(f.apt, f.geo, f.at(0, -5), parseManualRoute(f.geo, "K, Stand 1"));
+    REQUIRE(r.ok);
+    CHECK(r.taxiways == std::vector<std::string>{"K", "P", "Q"});
+    for (const Vec2 p : r.points) {
+        CHECK(p.x > -10.0f); // never out to N
+    }
+
+    // Entered, the line along N and Q is taxied as N and Q
+    const auto n = planManualRoute(f.apt, f.geo, f.at(0, -5), parseManualRoute(f.geo, "K, N, Q, Stand 1"));
+    REQUIRE(n.ok);
+    CHECK(n.taxiways == std::vector<std::string>{"K", "N", "Q"});
+    CHECK(n.warnings.empty());
+}
+
 TEST_CASE("manual route: one-way taxiways and errors", "[route]")
 {
     const Fixture f(squareWithStand(true)); // B only from C to B
