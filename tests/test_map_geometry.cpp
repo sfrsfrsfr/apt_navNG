@@ -123,7 +123,7 @@ TEST_CASE("geometry: runway rectangle, length and helipad orientation", "[map]")
     std::snprintf(text, sizeof text,
                   "1 0 0 0 XGEO Geo\n"
                   "1302 datum_lat 0\n1302 datum_lon 0\n"
-                  "100 40 1 0 0.25 0 0 0 09 0 0 0 0 1 0 0 0 27 0 %.9f 0 150 1 0 0 0\n"
+                  "100 40 1 802 0.25 0 0 0 09 0 0 0 0 1 0 0 0 27 0 %.9f 0 150 1 0 0 0\n"
                   "102 H1 0 0 90 20 10\n"
                   "99\n",
                   1000 * kM);
@@ -147,6 +147,13 @@ TEST_CASE("geometry: runway rectangle, length and helipad orientation", "[map]")
     CHECK(r.blastPads[1][1].y == Approx(20).margin(1e-3));
     CHECK(r.blastPads[1][3].x == Approx(1000).epsilon(1e-4));
     CHECK(g.bounds.max.x == Approx(1150).epsilon(1e-4));
+    // Shoulders 8 m wide (802 = 8 m concrete), along runway and blast pad
+    CHECK(r.shoulderM == Approx(8));
+    CHECK(r.shoulders[0][0].y == Approx(20).margin(1e-3));
+    CHECK(r.shoulders[0][2].y == Approx(28).margin(1e-3));
+    CHECK(r.shoulders[1][2].y == Approx(-28).margin(1e-3));
+    CHECK(r.shoulders[0][2].x == Approx(1150).epsilon(1e-4));
+    CHECK(g.bounds.max.y == Approx(28).margin(1e-3));
 
     REQUIRE(g.helipads.size() == 1);
     // heading 90: length (20 m) along x, width (10 m) along y

@@ -21,6 +21,7 @@ MapStyle MapStyle::dark()
     s.water = IM_COL32(38, 70, 110, 255);
     s.transparentOutline = IM_COL32(90, 96, 104, 120);
     s.runway = IM_COL32(128, 132, 140, 255);
+    s.runwayShoulder = IM_COL32(104, 108, 116, 255); // between runway and pavements
     s.runwaySoft = IM_COL32(70, 98, 60, 255);
     s.runwayWater = IM_COL32(50, 90, 140, 200);
     s.runwayMarking = IM_COL32(235, 235, 235, 255);
@@ -74,6 +75,7 @@ MapStyle MapStyle::overlay()
     s.water = IM_COL32(40, 76, 124, 255);
     s.transparentOutline = IM_COL32(70, 74, 80, 255);
     s.runway = IM_COL32(40, 42, 47, 255);           // runways: dark grey (darker than pavements)
+    s.runwayShoulder = IM_COL32(52, 55, 60, 255);   // shoulders: between runway and pavements
     s.runwaySoft = IM_COL32(70, 98, 60, 255);
     s.runwayWater = IM_COL32(50, 90, 140, 255);
     s.labelBackground = IM_COL32(24, 26, 30, 255);  // opaque label boxes
@@ -94,7 +96,7 @@ MapStyle MapStyle::withOpacity(float bg, float surfaces) const
 {
     MapStyle s = *this;
     s.background = withAlpha(s.background, bg);
-    for (ImU32 *c : {&s.hard, &s.soft, &s.water, &s.runway, &s.runwaySoft, &s.runwayWater, &s.labelBackground}) {
+    for (ImU32 *c : {&s.hard, &s.soft, &s.water, &s.runway, &s.runwayShoulder, &s.runwaySoft, &s.runwayWater, &s.labelBackground}) {
         *c = withAlpha(*c, surfaces);
     }
     return s;
@@ -305,6 +307,13 @@ DrawStats drawMap(ImDrawList &dl, const MapGeometry &g, const Camera &cam, ImVec
             const ImU32 col = r.surface == SurfaceClass::Water  ? st.runwayWater
                               : r.surface == SurfaceClass::Soft ? st.runwaySoft
                                                                 : st.runway;
+            if (r.shoulderM > 0.0f) {
+                for (const auto &sh : r.shoulders) {
+                    if (cornersVisible(sh)) {
+                        dl.AddQuadFilled(x(sh[0]), x(sh[1]), x(sh[2]), x(sh[3]), st.runwayShoulder);
+                    }
+                }
+            }
             // Blast pads: the runway's surface, yellow chevrons pointing at the
             // runway once it is wide enough on screen (every 30 m, 45 degrees)
             for (std::size_t i = 0; i < 2; ++i) {

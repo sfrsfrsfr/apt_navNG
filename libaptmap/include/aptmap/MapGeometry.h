@@ -109,6 +109,10 @@ struct RunwayShape {
     // like `corners`, from the end outwards (end+p, outer+p, outer-p, end-p)
     std::array<float, 2>               blastPadM{};
     std::array<std::array<Vec2, 4>, 2> blastPads{};
+    // Paved shoulders beside the runway and its blast pads (0 m = none):
+    // left and right of ends[0] -> ends[1], each from the runway edge outwards
+    float                              shoulderM = 0.0f;
+    std::array<std::array<Vec2, 4>, 2> shoulders{};
 
     // End `i` including its blast pad (labels go beyond it)
     Vec2 outerEnd(std::size_t i) const

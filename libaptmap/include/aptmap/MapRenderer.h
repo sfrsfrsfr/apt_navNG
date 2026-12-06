@@ -21,6 +21,7 @@ struct MapStyle {
     ImU32 background, boundary;
     ImU32 hard, soft, water, transparentOutline;
     ImU32 runway, runwaySoft, runwayWater, runwayMarking;
+    ImU32 runwayShoulder;  // paved runway shoulders
     ImU32 centreline, edge, runwayHold, otherHold, white, otherLine;
     ImU32 lineRed, lineOrange, lineBlue, lineGreen;  // coloured painted lines (apt.dat 30-42, 80-92)
     ImU32 taxiEdge, taxiEdgeRunway, taxiEdgeActive;

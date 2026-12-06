@@ -397,6 +397,22 @@ struct Builder {
                 g.bounds.add(c);
             }
         }
+        // Shoulders: apt.dat 1200 "surface code + 100 x width of each shoulder in
+        // whole metres"; only a surface code: X-Plane 11's width, "some 3-5 meters"
+        if (rwy.shoulder > 0 && s.surface == SurfaceClass::Hard) {
+            s.shoulderM = rwy.shoulder >= 100 ? static_cast<float>(rwy.shoulder / 100)
+                                              : std::clamp(s.widthM * 0.1f, 3.0f, 5.0f);
+            const Vec2 a = s.outerEnd(0), b = s.outerEnd(1);
+            const Vec2 qn = Vec2{-dir.y, dir.x};
+            const Vec2 in = qn * (s.widthM * 0.5f), out = qn * (s.widthM * 0.5f + s.shoulderM);
+            s.shoulders[0] = {a + in, b + in, b + out, a + out};
+            s.shoulders[1] = {a - in, b - in, b - out, a - out};
+            for (const auto &sh : s.shoulders) {
+                for (Vec2 c : sh) {
+                    g.bounds.add(c);
+                }
+            }
+        }
         g.runways.push_back(std::move(s));
     }
 
@@ -622,6 +638,11 @@ struct Builder {
             pts.insert(pts.end(), r.corners.begin(), r.corners.end());
             for (const auto &pad : r.blastPads) {
                 pts.insert(pts.end(), pad.begin(), pad.end());
+            }
+            if (r.shoulderM > 0.0f) {
+                for (const auto &sh : r.shoulders) {
+                    pts.insert(pts.end(), sh.begin(), sh.end());
+                }
             }
         }
         for (const auto &h : g.helipads) {
