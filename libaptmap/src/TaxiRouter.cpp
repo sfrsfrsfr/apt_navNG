@@ -1162,8 +1162,8 @@ void fillPath(const Graph &graph, const std::vector<int> &path, const std::vecto
 {
     for (std::size_t i = 0; i < path.size(); ++i) {
         const auto v = static_cast<std::size_t>(path[i]);
-        if (route.points.empty() || i == 0 || edges[i]) {
-            route.points.push_back(graph.nodes[v]);
+        if (route.points.empty() || (edges[i] && length(graph.nodes[v] - route.points.back()) > 0.01f)) {
+            route.points.push_back(graph.nodes[v]); // not twice (zero-length connections)
         }
         if (i == 0 || !edges[i]) {
             continue;
