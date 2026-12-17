@@ -1677,8 +1677,11 @@ TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geo
             // Unnamed network pieces belong to the taxiway; lines / connections do not
             return e.line ? kClosed : e.cost;
         }
+        // In a gap everything but the taxiway sought costs more - unnamed
+        // pieces too (joins, painted curves at junctions), or they would be
+        // cheaper than a taxiway not entered and the route would hop onto them
         if (e.name < 0) {
-            return e.cost;
+            return e.cost * opt.offListCostFactor;
         }
         if (stage >= 3 * L) { // to the destination: along the last taxiway, others cost more
             return matches[static_cast<std::size_t>(L - 1)][static_cast<std::size_t>(e.name)] ? e.cost

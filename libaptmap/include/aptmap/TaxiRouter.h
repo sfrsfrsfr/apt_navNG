@@ -114,9 +114,10 @@ struct RouteOptions {
     // is fine). Other routes only if there is no such one (then warned about).
     // 180 = off.
     double maxRunwayEntryDeg = 110.0;
-    // Manual routes: other taxiways than those entered (before the first,
-    // between two that do not meet, after the last) count this many times
-    // their length, so entered ones that meet are joined directly.
+    // Manual routes: in the gaps (before the first taxiway entered, between
+    // two that do not meet, after the last) everything but the entered
+    // taxiways - other taxiways, lines, connections - counts this many times
+    // its length, so entered ones that meet are joined directly.
     double offListCostFactor = 3.0;
 };
 
@@ -151,7 +152,7 @@ ManualRouteSpec parseManualRoute(const MapGeometry &geometry, std::string_view t
 // along itself, one-way edges respected) to spec.destination. Gaps are
 // filled: before the first taxiway (from a stand), between two that do not
 // meet and after the last one any lanes, lines and other taxiways may be
-// used (other taxiways counting offListCostFactor; listed in the warnings). Without a destination the route ends where it joins the last
+// used (counting offListCostFactor; other taxiways listed in the warnings). Without a destination the route ends where it joins the last
 // taxiway (toDestination false, openTaxiway set). Taxiways too narrow for
 // options.aircraftClass are used but listed in narrowTaxiways.
 TaxiRoute planManualRoute(const aptdat::Airport &airport, const MapGeometry &geometry, Vec2 from,

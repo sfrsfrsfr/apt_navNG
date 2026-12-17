@@ -468,6 +468,35 @@ TEST_CASE("manual route: a painted line along a taxiway counts as that taxiway",
     CHECK(n.warnings.empty());
 }
 
+TEST_CASE("manual route: in a gap, unnamed pieces cost as much as other taxiways", "[route]")
+{
+    // Like EGKK 19 "W, ...": taxiway N north from (0,0) to (0,200), W east
+    // from there. A painted curve (no taxiway beside it) bulges 20 m off N
+    // from (0,50) over (20,100) to (0,150). Before W everything is a gap: the
+    // curve (108 m) must not be taken instead of N (100 m), as it would if
+    // only N counted 3x.
+    char text[2048];
+    std::snprintf(text, sizeof text,
+                  "1 0 0 0 XGAP Gap\n"
+                  "1302 datum_lat 0\n1302 datum_lon 0\n"
+                  "1201 0 0 both 0\n"
+                  "1201 %.9f 0 both 1\n"
+                  "1201 %.9f %.9f both 2\n"
+                  "1202 0 1 twoway taxiway_C N\n"
+                  "1202 1 2 twoway taxiway_C W\n"
+                  "120\n111 %.9f 0 1\n111 %.9f %.9f 1\n115 %.9f 0\n" // the curve
+                  "99\n",
+                  200 * kM, 200 * kM, 100 * kM, 50 * kM, 100 * kM, 20 * kM, 150 * kM);
+    const Fixture f(text);
+    const auto r = planManualRoute(f.apt, f.geo, f.at(0, -5), parseManualRoute(f.geo, "W"));
+    REQUIRE(r.ok);
+    CHECK(length(r.points.back() - f.at(0, 200)) < 0.5f); // joins W at its west end
+    for (const Vec2 p : r.points) {
+        CHECK(std::abs(p.x) < 1.0f); // straight along N
+    }
+    CHECK(r.taxiways == std::vector<std::string>{"N"});
+}
+
 TEST_CASE("manual route: one-way taxiways and errors", "[route]")
 {
     const Fixture f(squareWithStand(true)); // B only from C to B
